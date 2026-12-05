@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   PermissionsAndroid,
   Platform,
@@ -42,14 +43,18 @@ import { radius, useTheme } from '@/theme';
 
 type ExpoCameraModule = typeof import('expo-camera');
 
-function loadExpoCamera(): ExpoCameraModule | null {
+function loadExpoCamera(): { mod: ExpoCameraModule | null; reason?: string } {
   try {
-    if (!requireOptionalNativeModule('ExpoCamera')) return null;
+    const native = requireOptionalNativeModule('ExpoCamera');
+    if (!native) return { mod: null, reason: 'ExpoCamera native module not linked' };
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy load so iOS builds without ExpoCamera never crash
     const mod = require('expo-camera') as ExpoCameraModule;
-    return mod?.CameraView ? mod : null;
-  } catch {
-    return null;
+    if (!mod?.CameraView || !mod?.Camera?.requestCameraPermissionsAsync) {
+      return { mod: null, reason: 'expo-camera API incomplete' };
+    }
+    return { mod };
+  } catch (e) {
+    return { mod: null, reason: (e as Error)?.message || 'expo-camera load failed' };
   }
 }
 
@@ -363,24 +368,39 @@ export function DeviceAnchorManager({
   }, [qrOpen]);
 
   const openQr = async () => {
-    const cam = loadExpoCamera();
-    if (!cam?.Camera?.requestCameraPermissionsAsync) {
-      // The native ExpoCamera module is missing from this build (ios/ generated before expo-camera was added).
-      toast(t('beacon_qr_unavailable'), true);
+    const { mod: cam, reason } = loadExpoCamera();
+    if (!cam) {
+      // Camera support is missing from this build (e.g. an ios/ folder generated before expo-camera was added).
+      // Say so plainly, and keep the exact reason for whoever is debugging the build.
+      toast(reason ? `${t('beacon_qr_unavailable')} (${reason})` : t('beacon_qr_unavailable'), true);
       return;
     }
     try {
       const cur = await cam.Camera.getCameraPermissionsAsync();
       if (!cur.granted) {
+        if (!cur.canAskAgain && cur.status === 'denied') {
+          Alert.alert(t('beacon_mode_qr'), t('beacon_qr_denied'), [
+            { text: t('cancel'), style: 'cancel' },
+            { text: t('open_settings'), onPress: () => void Linking.openSettings() },
+          ]);
+          return;
+        }
         const res = await cam.Camera.requestCameraPermissionsAsync();
         if (!res.granted) {
-          toast(t('beacon_qr_denied'), true);
+          if (!res.canAskAgain) {
+            Alert.alert(t('beacon_mode_qr'), t('beacon_qr_denied'), [
+              { text: t('cancel'), style: 'cancel' },
+              { text: t('open_settings'), onPress: () => void Linking.openSettings() },
+            ]);
+          } else {
+            toast(t('beacon_qr_denied'), true);
+          }
           return;
         }
       }
       setQrOpen(true);
-    } catch {
-      toast(t('beacon_qr_denied'), true);
+    } catch (e) {
+      toast((e as Error)?.message || t('beacon_qr_denied'), true);
     }
   };
 
@@ -567,7 +587,10 @@ export function DeviceAnchorManager({
           cancelButtonIndex: options.length - 1,
         },
         idx => {
-          if (idx < addMenuActions.length) addMenuActions[idx]?.onSelect();
+          if (idx < addMenuActions.length) {
+            const action = addMenuActions[idx];
+            if (action) setTimeout(() => action.onSelect(), 250);
+          }
         },
       );
       return;
@@ -864,7 +887,7 @@ export function DeviceAnchorManager({
       </Modal>
 
       {qrOpen ? (() => {
-        const cam = loadExpoCamera();
+        const { mod: cam } = loadExpoCamera();
         const CamView = cam?.CameraView;
         return (
           <Modal visible animationType="slide" onRequestClose={() => setQrOpen(false)}>
