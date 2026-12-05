@@ -14,6 +14,8 @@ import { useDevice, useDevices, useDeviceSettings, usePlaceName } from '@/hooks/
 import { fetchPhoneCoords, formatCoords } from '@/lib/anchorUtils';
 import { ago, errorMessage } from '@/lib/format';
 import { signalOf } from '@/lib/status';
+import { openUrl } from '@/platform/openUrl';
+import { directionsUrl } from '@/platform/system';
 import type { MapIntent } from '@/lib/locationMap';
 import type { PhoneFix } from '@/lib/phoneLocation';
 import { useAccount, useApi } from '@/session/session';
@@ -311,6 +313,22 @@ export default function DeviceMapScreen() {
           ) : null}
         </View>
 
+        {/* Directions to where the device is now, in Google Maps (the app if installed, else the browser). */}
+        {pos?.lat != null && pos?.lon != null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('directions')}
+            onPress={() => openUrl(directionsUrl(pos.lat!, pos.lon!))}
+            className="active:opacity-80"
+            style={[styles.dirBtn, { backgroundColor: c.surface, borderColor: c.borderStrong }]}
+          >
+            <Icon name="directions" size={20} color={c.accent} />
+            <Txt weight="semibold" style={{ color: c.accent, fontSize: 14 }}>
+              {t('directions')}
+            </Txt>
+          </Pressable>
+        ) : null}
+
         <View style={styles.actionStrip}>
           <Pressable
             accessibilityRole="button"
@@ -520,6 +538,17 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    marginBottom: 12,
+  },
+  dirBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: -4,
     marginBottom: 12,
   },
   locMetaRow: {
