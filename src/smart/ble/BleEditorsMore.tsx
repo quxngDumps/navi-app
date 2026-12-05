@@ -1,12 +1,12 @@
 // Interactive Bluetooth editors for the More and Advanced section tiles (used in `smart-fake` only).
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Alert, Modal, Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { from12h, repeatLabel, to12h } from '@/smart/format';
 import { OTHER_MODES, RECOMMENDED_MODES, WORKING_MODE_NOTES } from '@/smart/forms';
-import { ChoiceRow, Group, InputRow, LinkText, ModeListCard, NoteText, OptionSheet, PresetFieldRow, Round, Row, SaveButton, SliderRow, StepperRow, SwitchRow, T, Wheel } from '@/smart/kit';
+import { ChoiceRow, Group, InputRow, LinkText, ModeListCard, NoteText, OptionSheet, PresetFieldRow, Round, Row, SaveButton, SliderRow, StepperRow, StickyFooter, SwitchRow, T, Wheel } from '@/smart/kit';
 import { SHAPE, useM3 } from '@/smart/m3';
 import { notify } from '@/smart/save';
 import { SmartIcon } from '@/smart/SmartIcon';
@@ -85,6 +85,15 @@ export function BleWorkingModeCard({ link, tell }: { link: Link; tell: Tell }) {
   const needsMoving = needsBoth || mode === 3;
   const needsWork = mode === 4 || mode === 5;
   const invalid = needsBoth && still < moving;
+  const movingRow = <StepperRow key="moving" label={t('sm_wm_auto')} value={moving} min={60} max={86400} step={10} unit="Sec" onChange={setMoving} disabled={link.busy} />;
+  const stillRow = <StepperRow key="still" label={t('sm_wm_lazy')} value={still} min={300} max={86400} step={10} unit="Sec" onChange={setStill} disabled={link.busy} />;
+  const workRow = <StepperRow key="work" label={t('sm_wm_work')} value={workTime} min={600} max={604800} step={60} unit="Sec" onChange={setWorkTime} disabled={link.busy} />;
+  const ownRows: Record<number, ReactNode> = {
+    2: tiInit ? <>{movingRow}{stillRow}</> : null,
+    3: tiInit ? movingRow : null,
+    4: workRow,
+    5: workRow,
+  };
 
   const save = () => {
     if (invalid) return notify(t('sm_wm_invalid'));
@@ -109,21 +118,21 @@ export function BleWorkingModeCard({ link, tell }: { link: Link; tell: Tell }) {
           onChange={setMode}
           disabled={link.busy}
         />
-        {needsMoving && tiInit ? <StepperRow label={t('sm_wm_auto')} value={moving} min={60} max={86400} step={10} unit="Sec" onChange={setMoving} disabled={link.busy} /> : null}
-        {needsBoth && tiInit ? <StepperRow label={t('sm_wm_lazy')} value={still} min={300} max={86400} step={10} unit="Sec" onChange={setStill} disabled={link.busy} /> : null}
-        {needsWork ? <StepperRow label={t('sm_wm_work')} value={workTime} min={600} max={604800} step={60} unit="Sec" onChange={setWorkTime} disabled={link.busy} /> : null}
+        {/* Mode 6's intervals sit here; every other mode carries its own inside its card below. */}
+        {mode === 6 && tiInit ? movingRow : null}
+        {mode === 6 && tiInit ? stillRow : null}
       </Group>
       {/* A recommended mode is explained here; the other modes carry their explanation in their own card. */}
       {(RECOMMENDED_MODES as readonly number[]).includes(mode) ? <NoteText>{t(WORKING_MODE_NOTES[mode] ?? 'sm_wm_n1')}</NoteText> : null}
       <ModeListCard
         title={t('sm_wm_other')}
         value={mode}
-        options={OTHER_MODES.map(n => ({ value: n, label: t('sm_wm_mode_n', { n }), note: t(WORKING_MODE_NOTES[n]!) }))}
+        options={OTHER_MODES.map(n => ({ value: n, label: t('sm_wm_mode_n', { n }), note: t(WORKING_MODE_NOTES[n]!), children: ownRows[n] ?? undefined }))}
         onChange={setMode}
         disabled={link.busy}
       />
       {invalid ? <NoteText><T variant="bodySmall" color={c.error}>{t('sm_wm_invalid')}</T></NoteText> : null}
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      <StickyFooter><SaveButton label={t('sm_save')} busy={link.busy} onPress={save} /></StickyFooter>
     </View>
   );
 }
@@ -151,7 +160,9 @@ export function BleNameInSmsCard({ link, tell }: { link: Link; tell: Tell }) {
         <SwitchRow label={t('sm_bt_sms_prefix_on')} value={on} onChange={setOn} disabled={link.busy} />
         <InputRow label={t('sm_bt_sms_prefix_text')} value={text} onChange={setText} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      </StickyFooter>
     </View>
   );
 }
@@ -239,12 +250,14 @@ function AlarmSlotEditor({
         <TimeWheels hour={time.hour} minute={time.minute} pm={time.pm} onChange={(hour, minute, pm) => setTime({ hour, minute, pm })} label={t('sm_alarm_clock')} />
       </View>
       <Group>
-        <SliderRow label={t('sm_ring_time')} value={seconds} min={1} max={120} format={s => `${s}s`} onChange={setSeconds} disabled={busy} />
+        <SliderRow label={t('sm_ring_time')} value={seconds} min={1} max={120} format={s => t('seconds_n', { n: s })} onChange={setSeconds} disabled={busy} />
         <StepperRow label={t('sm_ring_type')} value={ring} min={1} max={3} onChange={setRing} disabled={busy} />
         <ChoiceRow label={t('sm_repeat')} value={repeatLabel(t, days)} onPress={() => setRepeat(true)} disabled={busy} />
         <SwitchRow label={t('sm_clock_switch')} value={on} onChange={setOn} disabled={busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={save} />
+      </StickyFooter>
       <RepeatSheet visible={repeat} mask={days} onChange={setDays} onClose={() => setRepeat(false)} />
     </View>
   );
@@ -278,7 +291,9 @@ export function BleDndCard({ link, tell }: { link: Link; tell: Tell }) {
         <TimeWheels hour={end.hour} minute={end.minute} pm={end.pm} onChange={(hour, minute, pm) => setEnd({ hour, minute, pm })} label={t('sm_dnd_end')} />
       </View>
       <Group><SwitchRow label={t('sm_dnd_mode')} value={on} onChange={setOn} disabled={link.busy} /></Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      </StickyFooter>
     </View>
   );
 }
@@ -297,7 +312,9 @@ export function BleOverspeedCard({ link, tell }: { link: Link; tell: Tell }) {
         <SliderRow label={t('sm_os_when')} value={kmh} min={20} max={400} step={5} format={v => `${v}km/h`} onChange={setKmh} disabled={link.busy} />
         <SwitchRow label={t('sm_f_alarm')} value={on} onChange={setOn} disabled={link.busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.overspeed, encodeOverspeed({ on, kmh })).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.overspeed, encodeOverspeed({ on, kmh })).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -351,11 +368,13 @@ function SingleButtonEditor({
       <Group>
         <SwitchRow label={t('sm_bt_btn_enable')} value={b.on} onChange={on => setB(x => ({ ...x, on }))} disabled={busy} />
         <ChoiceRow label={t('sm_bt_btn_trigger')} value={t(b.doublePress ? 'sm_bt_btn_double' : 'sm_bt_btn_long')} onPress={() => setSheet('trigger')} disabled={busy} />
-        <StepperRow label={t('sm_bt_btn_time')} value={Math.min(maxT, Math.max(minT, b.tenths))} min={minT} max={maxT} step={1} format={v => `${(v / 10).toFixed(1)}s`} onChange={tenths => setB(x => ({ ...x, tenths }))} disabled={busy} />
+        <StepperRow label={t('sm_bt_btn_time')} value={Math.min(maxT, Math.max(minT, b.tenths))} min={minT} max={maxT} step={1} format={v => t('seconds_n', { n: (v / 10).toFixed(1) })} onChange={tenths => setB(x => ({ ...x, tenths }))} disabled={busy} />
         <ChoiceRow label={t('sm_bt_btn_task')} value={taskLabel(b.task)} onPress={() => setSheet('task')} disabled={busy} />
         <ChoiceRow label={t('sm_bt_btn_feedback')} value={t(`sm_bt_btn_fb_${b.feedback}`)} onPress={() => setSheet('feedback')} disabled={busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={() => onSave(b)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={() => onSave(b)} />
+      </StickyFooter>
       <OptionSheet
         visible={sheet === 'trigger'}
         onClose={() => setSheet(null)}
@@ -401,7 +420,9 @@ export function BleSmsPasswordCard({ link, tell }: { link: Link; tell: Tell }) {
       </Group>
       <LinkText label={t(show ? 'sm_bt_pw_hide' : 'sm_bt_pw_show')} onPress={() => setShow(s => !s)} />
       <NoteText>{t('sm_bt_pw_note')}</NoteText>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      </StickyFooter>
     </View>
   );
 }
@@ -428,7 +449,9 @@ export function BleSwitchesCard({ link, tell }: { link: Link; tell: Tell }) {
           />
         ))}
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.switches, encodeEnableSwitches({ ...flags, agps: true }, raw)).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.switches, encodeEnableSwitches({ ...flags, agps: true }, raw)).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -496,7 +519,9 @@ export function BleMedicalIdCard({ link, tell }: { link: Link; tell: Tell }) {
         <StepperRow label={t('sm_bt_med_weight')} value={weight} min={0} max={250} format={v => (v < 20 ? '—' : `${v} kg`)} onChange={v => setWeight(v > 0 && v < 20 ? 60 : v)} disabled={link.busy} />
         <InputRow label={t('sm_bt_med_birthday')} value={birthdayText} onChange={setBirthdayText} placeholder="1950-01-15" />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      </StickyFooter>
       <OptionSheet
         visible={sheet === 'gender'}
         onClose={() => setSheet(null)}
@@ -546,7 +571,9 @@ export function BleApnCard({ link, tell }: { link: Link; tell: Tell }) {
         {hasUser ? <InputRow label={t('sm_bt_apn_user')} value={user} onChange={setUser} /> : null}
         {hasPass ? <InputRow label={t('sm_bt_apn_pass')} value={pass} onChange={setPass} secure /> : null}
       </Group>
-      <SaveButton label={t('sm_bt_apn_save')} busy={link.busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_bt_apn_save')} busy={link.busy} onPress={save} />
+      </StickyFooter>
     </View>
   );
 }
@@ -565,11 +592,13 @@ export function BleHeartbeatCard({ link, tell }: { link: Link; tell: Tell }) {
         <StepperRow label={t('sm_hb')} value={seconds} min={60} max={86400} step={10} unit="Sec" onChange={setSeconds} disabled={link.busy} />
         <SwitchRow label={t('sm_hb_switch')} value={on} onChange={setOn} disabled={link.busy} />
       </Group>
-      <SaveButton
-        label={t('sm_save')}
-        busy={link.busy}
-        onPress={() => void link.writeValue(BLE_KEYS.timeIntervals, encodeTimeIntervals({ ...init, heartbeatOn: on, heartbeatSec: seconds })).then(tell)}
-      />
+      <StickyFooter>
+        <SaveButton
+          label={t('sm_save')}
+          busy={link.busy}
+          onPress={() => void link.writeValue(BLE_KEYS.timeIntervals, encodeTimeIntervals({ ...init, heartbeatOn: on, heartbeatSec: seconds })).then(tell)}
+        />
+      </StickyFooter>
     </View>
   );
 }

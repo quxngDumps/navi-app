@@ -4,9 +4,9 @@
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState, Children, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, Children, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Animated, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Animated, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
   type ScrollViewInstance, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { Button, TextInput, TouchableRipple } from 'react-native-paper';
@@ -72,6 +72,10 @@ export function HeaderAction({ label, text, icon, onPress }: { label: string; te
   return <Button mode="text" onPress={onPress} accessibilityLabel={label} compact>{text ?? label}</Button>;
 }
 
+/** Lets a screen's content pin its Save button to the bottom of the Page (see StickyFooter). */
+type FooterSlotApi = { set: (id: string, node: ReactNode | undefined) => void; count: number };
+const FooterSlot = createContext<FooterSlotApi | null>(null);
+
 export function Page({
   title, hideBack, onBack, right, scroll = true, refreshing, onRefresh, children, footer,
 }: {
@@ -79,13 +83,27 @@ export function Page({
 }) {
   const { c } = useM3();
   const insets = useSafeAreaInsets();
+  const [stickies, setStickies] = useState<ReadonlyMap<string, ReactNode>>(() => new Map());
+  const [slot] = useState(() => ({
+    set: (id: string, node: ReactNode | undefined) => setStickies(prev => {
+      if (node === undefined ? !prev.has(id) : prev.get(id) === node) return prev;
+      const next = new Map(prev);
+      if (node === undefined) next.delete(id);
+      else next.set(id, node);
+      return next;
+    }),
+  }));
+  const slotApi = useMemo(() => ({ set: slot.set, count: stickies.size }), [slot, stickies.size]);
+  // Only a page with one Save button pins it; with several, each stays next to what it saves.
+  const sticky = stickies.size === 1 ? [...stickies.values()][0] : null;
   return (
     <View style={{ flex: 1, backgroundColor: c.surface }}>
       <Header title={title} hideBack={hideBack} onBack={onBack} right={right} />
+      <FooterSlot.Provider value={slotApi}>
       {scroll ? (
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          contentContainerStyle={{ paddingBottom: sticky ? 24 : insets.bottom + 24 }}
           keyboardShouldPersistTaps="handled"
           refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[c.primary]} progressBackgroundColor={c.surfaceContainerHigh} /> : undefined}
         >
@@ -94,9 +112,26 @@ export function Page({
       ) : (
         <View style={{ flex: 1 }}>{children}</View>
       )}
+      </FooterSlot.Provider>
       {footer}
+      {sticky ? (
+        <View style={{ backgroundColor: c.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 12 }}>
+          {sticky}
+        </View>
+      ) : null}
     </View>
   );
+}
+
+/** Pins its children (a Save button) to the bottom of the Page so a long form never has to be scrolled to save. Inline outside a Page. */
+export function StickyFooter({ children }: { children: ReactNode }) {
+  const slot = useContext(FooterSlot);
+  const id = useId();
+  const set = slot?.set;
+  // Layout effects, so the button moves to the bar before the first paint instead of flashing inline.
+  useLayoutEffect(() => { set?.(id, children); }, [set, id, children]);
+  useLayoutEffect(() => () => set?.(id, undefined), [set, id]);
+  return slot && slot.count === 1 ? null : <>{children}</>;
 }
 
 /** Column with MD3's 16 dp page margin; settings groups, notes and the Save button stack inside it. */
@@ -183,6 +218,10 @@ export function StepperRow({ label, value, min, max, step = 1, unit, format, onC
 }) {
   const { t } = useTranslation();
   const { c } = useM3();
+  const [typing, setTyping] = useState(false);
+  const unitText = unitLabel(t, unit);
+  // A formatted value (time zone, slot number) is not typed as a plain number.
+  const typeable = !format && !disabled;
   const latest = useRef(value);
   useEffect(() => { latest.current = value; }, [value]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -220,19 +259,91 @@ export function StepperRow({ label, value, min, max, step = 1, unit, format, onC
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={label}
-        accessibilityValue={{ text: format ? format(value) : String(value), min, max, now: value }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={e => move(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+        accessibilityValue={{ text: `${format ? format(value) : String(value)}${unitText ? ` ${unitText}` : ''}`, min, max, now: value }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, ...(typeable ? [{ name: 'activate', label: t('sm_type_value') }] : [])]}
+        onAccessibilityAction={e => {
+          if (e.nativeEvent.actionName === 'activate') { if (typeable) setTyping(true); return; }
+          move(e.nativeEvent.actionName === 'increment' ? 1 : -1);
+        }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, opacity: disabled ? 0.6 : 1 }}
       >
         {btn(-1, 'remove', t('sm_decrease'), value <= min)}
-        <View style={{ minWidth: 56, alignItems: 'center' }}>
-          <T variant="titleMedium">{format ? format(value) : String(value)}</T>
-          {unit ? <T variant="bodySmall" color={c.onSurfaceVariant}>{unit}</T> : null}
-        </View>
+        <Pressable
+          onPress={typeable ? () => setTyping(true) : undefined}
+          disabled={!typeable}
+          hitSlop={6}
+          className="active:opacity-60"
+          style={{ minWidth: 56, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: SHAPE.sm }}
+        >
+          <T variant="titleMedium" style={typeable ? { textDecorationLine: 'underline', textDecorationStyle: 'dotted', textDecorationColor: c.outline } : undefined}>
+            {format ? format(value) : String(value)}
+          </T>
+          {unitText ? <T variant="bodySmall" color={c.onSurfaceVariant}>{unitText}</T> : null}
+        </Pressable>
         {btn(1, 'add', t('sm_increase'), value >= max)}
       </View>
+      {typing ? (
+        <NumberEntryDialog
+          label={label}
+          value={value}
+          min={min}
+          max={max}
+          unit={unitText}
+          onClose={() => setTyping(false)}
+          onDone={v => { setTyping(false); if (v !== latest.current) { latest.current = v; onChange(v); } }}
+        />
+      ) : null}
     </Row>
+  );
+}
+
+/** "Sec" and "Min" are written in the reader's language (giây, phút); any other unit (cm, kg, °) is shown as given. */
+function unitLabel(t: (k: string) => string, unit: string | undefined): string | undefined {
+  if (unit === 'Sec') return t('sm_unit_sec');
+  if (unit === 'Min') return t('sm_unit_min');
+  return unit;
+}
+
+/** Type a stepper's value: number pad, the allowed range under the field, clamped to it on OK. */
+function NumberEntryDialog({ label, value, min, max, unit, onClose, onDone }: {
+  label: string; value: number; min: number; max: number; unit?: string; onClose: () => void; onDone: (v: number) => void;
+}) {
+  const { t } = useTranslation();
+  const { c } = useM3();
+  const [text, setText] = useState(String(value));
+  const parsed = Number.parseInt(text.replace(/[^0-9-]/g, ''), 10);
+  const ok = Number.isFinite(parsed);
+  const outside = ok && (parsed < min || parsed > max);
+  const commit = () => { if (ok) onDone(Math.min(max, Math.max(min, parsed))); };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <Pressable accessibilityLabel={t('sm_cancel')} onPress={onClose} style={{ flex: 1, backgroundColor: c.scrim + '66', justifyContent: 'center', padding: 24 }}>
+          <Pressable onPress={() => undefined} style={{ backgroundColor: c.surfaceContainerHigh, borderRadius: SHAPE.xl, padding: 24, gap: 16 }}>
+            <T variant="titleLarge">{label}</T>
+            <TextInput
+              mode="outlined"
+              value={text}
+              onChangeText={setText}
+              keyboardType="number-pad"
+              autoFocus
+              selectTextOnFocus
+              returnKeyType="done"
+              onSubmitEditing={commit}
+              right={unit ? <TextInput.Affix text={unit} /> : undefined}
+              accessibilityLabel={label}
+            />
+            <T variant="bodySmall" color={outside ? c.error : c.onSurfaceVariant}>
+              {t('sm_type_range', { min, max })}{unit ? ` ${unit}` : ''}
+            </T>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+              <Button mode="text" onPress={onClose}>{t('sm_cancel')}</Button>
+              <Button mode="text" onPress={commit} disabled={!ok}>{t('sm_done')}</Button>
+            </View>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
@@ -413,7 +524,8 @@ export function PresetFieldRow({
 export function ModeListCard({ title, value, options, onChange, disabled }: {
   title: string;
   value: number;
-  options: { value: number; label: string; note: string; disabled?: boolean; disabledNote?: string }[];
+  /** `children` are the option's own settings (its time intervals), shown under it while it is the chosen one. */
+  options: { value: number; label: string; note: string; disabled?: boolean; disabledNote?: string; children?: ReactNode }[];
   onChange: (v: number) => void;
   disabled?: boolean;
 }) {
@@ -426,8 +538,8 @@ export function ModeListCard({ title, value, options, onChange, disabled }: {
           const active = value === o.value;
           const off = disabled || o.disabled;
           return (
+            <View key={o.value} style={{ borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth, borderTopColor: c.outlineVariant }}>
             <Pressable
-              key={o.value}
               accessibilityRole="radio"
               accessibilityState={{ selected: active, disabled: off }}
               accessibilityLabel={[o.label, o.note, o.disabled ? o.disabledNote : null].filter(Boolean).join('. ')}
@@ -440,8 +552,6 @@ export function ModeListCard({ title, value, options, onChange, disabled }: {
                 gap: 14,
                 paddingHorizontal: 16,
                 paddingVertical: 12,
-                borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth,
-                borderTopColor: c.outlineVariant,
               }}
             >
               <View
@@ -464,6 +574,8 @@ export function ModeListCard({ title, value, options, onChange, disabled }: {
                 {o.disabled && o.disabledNote ? <T variant="bodySmall" color={c.onSurfaceVariant} style={{ fontStyle: 'italic' }}>{o.disabledNote}</T> : null}
               </View>
             </Pressable>
+            {active && o.children ? <View style={{ paddingLeft: 34, paddingBottom: 4 }}>{o.children}</View> : null}
+            </View>
           );
         })}
       </Group>

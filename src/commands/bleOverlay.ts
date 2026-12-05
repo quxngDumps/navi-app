@@ -1,4 +1,8 @@
-// Navi Safety: what a setting sent over Bluetooth looks like on screen until the server catches up.
+// Navi Safety: what a setting just sent looks like on screen until the server catches up.
+//
+// Two kinds of write are laid over the server's copy: a setting written over Bluetooth (and read back from the device), and a
+// setting sent through the server that the device has not reported yet. Either way the new value shows at once and stays
+// through refetches; a send that fails is forgotten again (`forgetWrites`).
 //
 // The app shows the settings the server holds, and the server only learns a new value when the device next reports its settings.
 // A setting written over Bluetooth (and read back from the device) would otherwise keep showing its old value. So each verified
@@ -7,13 +11,29 @@
 import type { CommandArgs, CommandName } from '@/api/client';
 import type { DeviceSettings } from '@/api/schemas';
 
-type Entry = { command: CommandName; args: unknown; baseTs: string };
+export type OverlayEntry = { command: CommandName; args: unknown; baseTs: string };
+type Entry = OverlayEntry;
 const overlays = new Map<string, Entry[]>();
 
-/** Remembers a setting the device now holds. `baseTs` is the `ts` of the server's copy at the time, so the overlay ends when it changes. */
+/** Remembers a setting the device holds or is being sent. `baseTs` is the `ts` of the server's copy at the time, so the overlay ends when it changes. */
+export function rememberWrite<C extends CommandName>(device: string, command: C, args: CommandArgs[C], baseTs: string | null): OverlayEntry {
+  const base = baseTs ?? '';
+  const entry: Entry = { command, args, baseTs: base };
+  const entries = (overlays.get(device) ?? []).filter(e => e.baseTs === base);
+  overlays.set(device, [...entries, entry]);
+  return entry;
+}
+
+/** Remembers a setting the device now holds (written and read back over Bluetooth). */
 export function rememberBluetoothWrite<C extends CommandName>(device: string, command: C, args: CommandArgs[C], baseTs: string) {
-  const entries = (overlays.get(device) ?? []).filter(e => e.baseTs === baseTs);
-  overlays.set(device, [...entries, { command, args, baseTs }]);
+  rememberWrite(device, command, args, baseTs);
+}
+
+/** Drops writes that did not happen (the send failed or the device refused), so the server's value shows again. */
+export function forgetWrites(device: string, entries: readonly OverlayEntry[]) {
+  const left = (overlays.get(device) ?? []).filter(e => !entries.includes(e));
+  if (left.length) overlays.set(device, left);
+  else overlays.delete(device);
 }
 
 export const clearBluetoothOverlays = () => overlays.clear();
@@ -63,6 +83,14 @@ function apply(s: Group, e: Entry): Group {
       return { ...s, contacts: [...contacts, changed].sort((x, y) => Number(x.slot) - Number(y.slot)) };
     }
     case 'clear_contact': return { ...s, contacts: ((s.contacts as Group[] | undefined) ?? []).filter(c => c.slot !== a.slot) };
+    // Sent through the server only; their fields carry the command's own names.
+    case 'set_sos': return { ...s, sos: merge(s.sos, a) };
+    case 'set_phone_switches': return { ...s, phone_switches: merge(s.phone_switches, a) };
+    case 'set_continue_locate': return { ...s, continue_locate: merge(s.continue_locate, a) };
+    case 'set_heart_rate': return { ...s, heart_rate: merge(s.heart_rate, a) };
+    case 'set_spo2': return { ...s, spo2: merge(s.spo2, a) };
+    case 'set_name_in_sms': return { ...s, name_in_sms: merge(s.name_in_sms, a) };
+    case 'set_medical_id': return { ...s, medical_id: merge(s.medical_id, a) };
     default: return s;
   }
 }
@@ -71,7 +99,7 @@ function apply(s: Group, e: Entry): Group {
 export function withBluetoothWrites(device: string, data: DeviceSettings): DeviceSettings {
   const entries = overlays.get(device);
   if (!entries?.length) return data;
-  const live = entries.filter(e => e.baseTs === data.ts);
+  const live = entries.filter(e => e.baseTs === (data.ts ?? ''));
   if (live.length !== entries.length) overlays.set(device, live);
   if (!live.length) return data;
   return { ...data, settings: live.reduce((s, e) => apply(s as Group, e), data.settings as Group) as DeviceSettings['settings'] };

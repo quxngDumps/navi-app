@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import type { CommandName } from '@/api/client';
 import { isApiError } from '@/api/errors';
 import type { DeviceSettings } from '@/api/schemas';
+import { forgetWrites, rememberWrite, withBluetoothWrites } from '@/commands/bleOverlay';
 import { DeviceRefusedError, locate, sendAndConfirmEview, WatchOfflineError, type EviewOutcome } from '@/commands/flows';
 import { jobKey, runJob, useJob } from '@/commands/jobs';
 import { invalidateWatch, qk, useDeviceSettings } from '@/hooks/queries';
@@ -39,38 +40,6 @@ export function errorText(t: ST, e: unknown): string {
 
 const isBusy = (e: unknown) => e instanceof Error && e.message === 'busy';
 
-/** Best-effort optimistic merge of outgoing EView setting commands into cached DeviceSettings. */
-function applyOptimisticCommands(prev: DeviceSettings | undefined, commands: Cmd[]): DeviceSettings | undefined {
-  if (!prev) return prev;
-  const next = { ...prev.settings } as Record<string, unknown>;
-  for (const [cmd, rawArgs] of commands) {
-    const args = (rawArgs ?? {}) as Record<string, unknown>;
-    switch (cmd) {
-      case 'set_fall': next.fall = { ...(next.fall as object), ...args }; break;
-      case 'set_volume': next.volume = { ...(next.volume as object), ...args }; break;
-      case 'set_low_battery': next.power = { ...(next.power as object), ...args }; break;
-      case 'set_motion': next.motion = { ...(next.motion as object), ...args }; break;
-      case 'set_no_motion': next.no_motion = { ...(next.no_motion as object), ...args }; break;
-      case 'set_tilt': next.tilt = { ...(next.tilt as object), ...args }; break;
-      case 'set_overspeed': next.overspeed = { ...(next.overspeed as object), ...args }; break;
-      case 'set_mode': next.mode = { ...(next.mode as object), ...args }; break;
-      case 'set_timezone': next.timezone = { ...(next.timezone as object), ...args }; break;
-      case 'set_sos': next.sos = { ...(next.sos as object), ...args }; break;
-      case 'set_phone_switches': next.phone_switches = { ...(next.phone_switches as object), ...args }; break;
-      case 'set_switches': next.switches = { ...(next.switches as object), ...args }; break;
-      case 'set_dnd': next.dnd = { ...(next.dnd as object), ...args }; break;
-      case 'set_continue_locate': next.continue_locate = { ...(next.continue_locate as object), ...args }; break;
-      case 'set_welfare': next.welfare = { ...(next.welfare as object), ...args }; break;
-      case 'set_heart_rate': next.heart_rate = { ...(next.heart_rate as object), ...args }; break;
-      case 'set_spo2': next.spo2 = { ...(next.spo2 as object), ...args }; break;
-      case 'set_name_in_sms': next.name_in_sms = { ...(next.name_in_sms as object), ...args }; break;
-      case 'set_medical_id': next.medical_id = { ...(next.medical_id as object), ...args }; break;
-      default: break;
-    }
-  }
-  return { ...prev, settings: next as DeviceSettings['settings'] };
-}
-
 export function useSmartSave(id: string, form: string, names: CommandName[]) {
   const { t } = useTranslation();
   const api = useApi();
@@ -79,11 +48,15 @@ export function useSmartSave(id: string, form: string, names: CommandName[]) {
   const key = jobKey(id, `smart:${form}`);
   const job = useJob(key);
   const queued = !!settings.data?.queue.some(q => names.includes(q.name as CommandName));
-  const busy = job?.state === 'running' || queued;
+  // The form stays editable while a save is on its way; only the Save button waits.
+  const busy = job?.state === 'running';
 
+  // The new values show at once and stay through refetches until the device reports (see bleOverlay); a failed send puts the
+  // server's values back.
   const save = (commands: Cmd[]) => {
     const prev = qc.getQueryData<DeviceSettings>(qk.settings(id));
-    if (prev) qc.setQueryData(qk.settings(id), applyOptimisticCommands(prev, commands));
+    const pending = prev ? commands.map(([command, args]) => rememberWrite(id, command, args as never, prev.ts)) : [];
+    if (prev) qc.setQueryData(qk.settings(id), withBluetoothWrites(id, prev));
     return runJob<EviewOutcome>(
       key,
       async () => {
@@ -103,6 +76,7 @@ export function useSmartSave(id: string, form: string, names: CommandName[]) {
         return outcome;
       },
       e => {
+        forgetWrites(id, pending);
         if (prev) qc.setQueryData(qk.settings(id), prev);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
         if (!isBusy(e)) notify(errorText(t, e));
@@ -111,7 +85,7 @@ export function useSmartSave(id: string, form: string, names: CommandName[]) {
     );
   };
 
-  return { save, busy };
+  return { save, busy, queued };
 }
 
 /** Asks the device to report all its settings again (the vendor reads them when a screen opens). */

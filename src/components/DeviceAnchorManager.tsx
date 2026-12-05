@@ -33,7 +33,9 @@ import {
   parseBeaconQr,
   parseNaviBeaconAdvert,
 } from '@/lib/anchorUtils';
+import { freeSlot, removeAnchor, upsertAnchor, withAnchorId } from '@/lib/anchorCache';
 import { errorMessage } from '@/lib/format';
+import { hapticNotify } from '@/platform/haptics';
 import { useApi } from '@/session/session';
 import { readDeviceAnchorsBle, writeDeviceAnchorBle } from '@/smart/ble/anchorBleSync';
 import type { BleAnchorSlot } from '@/smart/ble/codecs';
@@ -61,7 +63,8 @@ function loadExpoCamera(): { mod: ExpoCameraModule | null; reason?: string } {
 type BleHit = { id: string; name: string; mac: string | null; rssi: number | null };
 type WifiHit = { ssid: string; bssid: string; level: number | null };
 type Coords = { lat: number; lon: number; accuracy: number | null };
-type AnchorItem = { mac: string; name: string; lat?: number | null; lon?: number | null };
+// `id` is the server's entry; an entry the device holds in a slot but the server list lacks has none.
+type AnchorItem = { id?: string; mac: string; name: string; lat?: number | null; lon?: number | null };
 
 function AnchorRow({
   item,
@@ -143,8 +146,13 @@ export function DeviceAnchorManager({
   const wifiQ = useWifiAnchors();
 
   const serverSlots = kind === 'beacon' ? settingsQ.data?.settings?.beacon_slots : settingsQ.data?.settings?.home_wifi_slots;
+  // Entries deleted here stay hidden while the device still reports them in a slot.
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set());
+  // Slots given to adds that the device has not reported yet, so two quick adds never share a slot.
+  const pendingSlots = useRef(new Map<string, number>());
   const items: AnchorItem[] = useMemo(() => {
-    const base = kind === 'beacon' ? (beaconsQ.data ?? []) : (wifiQ.data ?? []);
+    const all = kind === 'beacon' ? (beaconsQ.data ?? []) : (wifiQ.data ?? []);
+    const base = removing.size ? all.filter(b => !removing.has(b.mac.toLowerCase())) : all;
     if (!serverSlots?.length) return base;
     const byMac = new Map<string, AnchorItem>();
     for (const b of base) {
@@ -153,6 +161,7 @@ export function DeviceAnchorManager({
     for (const s of serverSlots) {
       if (!s.enabled || !s.mac) continue;
       const key = s.mac.toLowerCase();
+      if (removing.has(key)) continue;
       if (!byMac.has(key)) {
         byMac.set(key, {
           mac: s.mac,
@@ -163,7 +172,7 @@ export function DeviceAnchorManager({
       }
     }
     return [...byMac.values()];
-  }, [beaconsQ.data, kind, serverSlots, wifiQ.data]);
+  }, [beaconsQ.data, kind, removing, serverSlots, wifiQ.data]);
   const maxSlots = kind === 'beacon' ? 20 : 10;
   const title = kind === 'beacon' ? 'Navi Beacon' : 'Navi Wi-Fi';
   const deviceName = deviceQ.data?.name || deviceQ.data?.imei || deviceId;
@@ -184,7 +193,6 @@ export function DeviceAnchorManager({
   const [name, setName] = useState('');
   const [coords, setCoords] = useState<Coords | null>(null);
   const [locBusy, setLocBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   // QR + Beacon BLE scan + Wi-Fi scan
   const [qrOpen, setQrOpen] = useState(false);
@@ -418,146 +426,142 @@ export function DeviceAnchorManager({
     }, 300);
   };
 
-  const handleSave = async () => {
+  const listKey = kind === 'beacon' ? qk.beacons : qk.wifiAnchors;
+  const slotCommand = kind === 'beacon' ? 'set_beacon_list' : 'set_home_wifi';
+
+  /** Device slots in use: reported by the device, waiting in the server queue, or handed to an add still being sent. */
+  const usedSlots = (exceptMac: string) => {
+    const lower = exceptMac.toLowerCase();
+    const used: number[] = [];
+    for (const s of serverSlots ?? []) if (s.enabled && s.slot !== null && s.mac.toLowerCase() !== lower) used.push(s.slot);
+    for (const q of settingsQ.data?.queue ?? []) {
+      const args = q.args as { slot?: unknown; mac?: unknown } | undefined;
+      if (q.name === slotCommand && typeof args?.slot === 'number' && String(args.mac ?? '').toLowerCase() !== lower) used.push(args.slot);
+    }
+    for (const [m, slot] of pendingSlots.current) if (m !== lower) used.push(slot);
+    return used;
+  };
+
+  // The list changes at once and the sheet closes; the server save, the device slot and Bluetooth follow in the background.
+  const handleSave = () => {
     const cleanMac = normalizeMac(mac);
     if (!cleanMac) {
       toast(t('anchor_bad_mac'), true);
       return;
     }
     const cleanName = name.trim() || cleanMac;
-    setSaving(true);
-    try {
-      const savedItem = { mac: cleanMac, name: cleanName, lat: coords?.lat ?? 0, lon: coords?.lon ?? 0 };
-      if (kind === 'beacon') {
-        await api.saveBeacon(savedItem);
-        qc.setQueryData<AnchorItem[]>(['beacons'], prev => {
-          const list = prev ?? [];
-          const idx = list.findIndex(x => x.mac.toLowerCase() === cleanMac.toLowerCase());
-          return idx >= 0 ? list.map((x, i) => (i === idx ? { ...x, ...savedItem } : x)) : [...list, savedItem];
-        });
-        void qc.invalidateQueries({ queryKey: ['beacons'] });
-      } else {
-        await api.saveWifiAnchor(savedItem);
-        qc.setQueryData<AnchorItem[]>(['wifi-anchors'], prev => {
-          const list = prev ?? [];
-          const idx = list.findIndex(x => x.mac.toLowerCase() === cleanMac.toLowerCase());
-          return idx >= 0 ? list.map((x, i) => (i === idx ? { ...x, ...savedItem } : x)) : [...list, savedItem];
-        });
-        void qc.invalidateQueries({ queryKey: ['wifi-anchors'] });
+    const lower = cleanMac.toLowerCase();
+    const prevList = qc.getQueryData<AnchorItem[]>(listKey);
+    const id = editing?.id ?? prevList?.find(x => x.mac.toLowerCase() === lower)?.id;
+    const savedItem = { mac: cleanMac, name: cleanName, lat: coords?.lat ?? 0, lon: coords?.lon ?? 0 };
+
+    const existingSrv = serverSlots?.find(s => s.mac.toLowerCase() === lower && s.slot !== null)
+      ?? (editing ? serverSlots?.find(s => s.mac.toLowerCase() === editing.mac.toLowerCase() && s.slot !== null) : undefined);
+    const srvSlot = existingSrv?.slot ?? pendingSlots.current.get(lower) ?? freeSlot(maxSlots, usedSlots(cleanMac));
+    if (deviceId && srvSlot === null) {
+      toast(t('anchor_slots_full', { n: maxSlots }), true);
+      return;
+    }
+
+    qc.setQueryData<AnchorItem[]>(listKey, prev => upsertAnchor(prev, { ...savedItem, ...(id ? { id } : {}) }, editing?.mac));
+    setRemoving(prev => { if (!prev.has(lower)) return prev; const next = new Set(prev); next.delete(lower); return next; });
+    if (deviceId && srvSlot !== null) pendingSlots.current.set(lower, srvSlot);
+    setSheetOpen(false);
+    hapticNotify('success');
+    toast(t('saved'));
+
+    const peripheral = selectedPeripheral;
+    const slotsNow = bleSlots;
+    void (async () => {
+      try {
+        const input = { ...savedItem, ...(id ? { id } : {}) };
+        const newId = kind === 'beacon' ? await api.saveBeacon(input) : await api.saveWifiAnchor(input);
+        qc.setQueryData<AnchorItem[]>(listKey, prev => withAnchorId(prev, cleanMac, newId));
+        void qc.invalidateQueries({ queryKey: listKey });
+      } catch (e) {
+        pendingSlots.current.delete(lower);
+        qc.setQueryData(listKey, prevList);
+        hapticNotify('error');
+        toast(errorMessage(t, e), true);
+        return;
       }
 
-      // Sync to the device's on-board slot via server command (slots 0..19 for Beacon, 0..9 for Home Wi-Fi).
-      if (deviceId) {
-        const existingSrv = serverSlots?.find(s => s.mac.toLowerCase() === cleanMac.toLowerCase());
-        const usedSrv = new Set((serverSlots ?? []).filter(s => s.enabled && s.slot !== null).map(s => s.slot!));
-        let srvSlot = existingSrv?.slot ?? 0;
-        if (!existingSrv) {
-          for (let i = 0; i < maxSlots; i++) {
-            if (!usedSrv.has(i)) {
-              srvSlot = i;
-              break;
-            }
-          }
-        }
-        const payload = {
-          slot: srvSlot,
-          enabled: true,
-          mac: cleanMac,
-          name: cleanName.slice(0, 15),
-          ...(coords ? { lat: coords.lat, lon: coords.lon } : {}),
-        };
+      // The device's on-board slot (0..19 for Beacon, 0..9 for Home Wi-Fi). The server queues it while the device is offline.
+      if (deviceId && srvSlot !== null) {
+        const payload = { slot: srvSlot, enabled: true, mac: cleanMac, name: cleanName.slice(0, 15), ...(coords ? { lat: coords.lat, lon: coords.lon } : {}) };
         try {
-          if (kind === 'beacon') {
-            await api.command(deviceId, 'set_beacon_list', payload);
-          } else {
-            await api.command(deviceId, 'set_home_wifi', payload);
-          }
-          await qc.invalidateQueries({ queryKey: qk.settings(deviceId) });
+          await api.command(deviceId, slotCommand, payload);
         } catch {
-          // Best-effort when device settings have not been read yet; server anchor list is already saved.
+          // The server list is saved; the device gets the slot the next time it is written (it may not have reported its settings yet).
+          pendingSlots.current.delete(lower);
         }
+        void qc.invalidateQueries({ queryKey: qk.settings(deviceId) });
       }
 
-      if (selectedPeripheral) {
-        const existingIdx = bleSlots?.findIndex(s => s.mac.toLowerCase() === cleanMac.toLowerCase()) ?? -1;
-        const used = new Set((bleSlots ?? []).map(s => s.index));
-        let slotIdx = existingIdx >= 0 ? bleSlots![existingIdx]!.index : 0;
-        if (existingIdx < 0) {
-          for (let i = 0; i < maxSlots; i++) {
-            if (!used.has(i)) {
-              slotIdx = i;
-              break;
-            }
-          }
-        }
-        const bleRes = await writeDeviceAnchorBle(selectedPeripheral.id, kind, {
-          index: slotIdx,
-          enabled: true,
-          mac: cleanMac,
-          lat: coords?.lat ?? 0,
-          lon: coords?.lon ?? 0,
-          name: cleanName,
-        });
+      if (peripheral) {
+        const existingIdx = slotsNow?.findIndex(s => s.mac.toLowerCase() === lower) ?? -1;
+        const slotIdx = existingIdx >= 0 ? slotsNow![existingIdx]!.index : (freeSlot(maxSlots, (slotsNow ?? []).map(s => s.index)) ?? 0);
+        const bleRes = await writeDeviceAnchorBle(peripheral.id, kind, { index: slotIdx, enabled: true, mac: cleanMac, lat: coords?.lat ?? 0, lon: coords?.lon ?? 0, name: cleanName });
         if (bleRes.ok) {
           setBleSlots(bleRes.slots);
-          setBleStatus(`${selectedPeripheral.name} (${bleRes.slots.length}/${maxSlots})`);
-          toast(t('saved'));
+          setBleStatus(`${peripheral.name} (${bleRes.slots.length}/${maxSlots})`);
         } else {
           toast(t('sm_bl_failed'), true);
         }
-      } else {
-        toast(t('saved'));
       }
-      setSheetOpen(false);
-    } catch (e) {
-      toast(errorMessage(t, e), true);
-    } finally {
-      setSaving(false);
-    }
+    })();
   };
 
+  // Removed from the list at once; put back with an error if the server refuses.
   const handleDelete = () => {
     if (!editing) return;
-    Alert.alert(t('delete'), editing.name || editing.mac, [
+    const item = editing;
+    const lower = item.mac.toLowerCase();
+    Alert.alert(t('delete'), item.name || item.mac, [
       { text: t('cancel'), style: 'cancel' },
       {
         text: t('delete'),
         style: 'destructive',
         onPress: () => {
+          const prevList = qc.getQueryData<AnchorItem[]>(listKey);
+          qc.setQueryData<AnchorItem[]>(listKey, prev => removeAnchor(prev, item.mac));
+          setRemoving(prev => new Set(prev).add(lower));
+          pendingSlots.current.delete(lower);
+          setSheetOpen(false);
+          const unhide = () => setRemoving(prev => { const next = new Set(prev); next.delete(lower); return next; });
+          const peripheral = selectedPeripheral;
+          const slotsNow = bleSlots;
           void (async () => {
             try {
-              if (kind === 'beacon') {
-                await api.deleteBeacon(editing.mac);
-                await qc.invalidateQueries({ queryKey: ['beacons'] });
-              } else {
-                await api.deleteWifiAnchor(editing.mac);
-                await qc.invalidateQueries({ queryKey: ['wifi-anchors'] });
+              // An entry only the device holds has no server id: there is nothing to delete on the server.
+              if (item.id) {
+                if (kind === 'beacon') await api.deleteBeacon(item.id);
+                else await api.deleteWifiAnchor(item.id);
               }
-              if (deviceId && serverSlots) {
-                const srvMatch = serverSlots.find(s => s.mac.toLowerCase() === editing.mac.toLowerCase() && s.slot !== null);
-                if (srvMatch && srvMatch.slot !== null) {
-                  try {
-                    if (kind === 'beacon') {
-                      await api.command(deviceId, 'clear_beacon_slot', { slot: srvMatch.slot });
-                    } else {
-                      await api.command(deviceId, 'clear_home_wifi', { slot: srvMatch.slot });
-                    }
-                    await qc.invalidateQueries({ queryKey: qk.settings(deviceId) });
-                  } catch {
-                    // Best-effort clear on device slot.
-                  }
-                }
-              }
-              if (selectedPeripheral && bleSlots) {
-                const match = bleSlots.find(s => s.mac.toLowerCase() === editing.mac.toLowerCase());
-                if (match) {
-                  const res = await writeDeviceAnchorBle(selectedPeripheral.id, kind, { ...match, enabled: false });
-                  if (res.ok) setBleSlots(res.slots);
-                }
-              }
-              setSheetOpen(false);
+              void qc.invalidateQueries({ queryKey: listKey });
             } catch (e) {
+              qc.setQueryData(listKey, prevList);
+              unhide();
+              hapticNotify('error');
               toast(errorMessage(t, e), true);
+              return;
+            }
+            const srvMatch = deviceId ? serverSlots?.find(s => s.mac.toLowerCase() === lower && s.slot !== null) : undefined;
+            if (deviceId && srvMatch?.slot != null) {
+              try {
+                if (kind === 'beacon') await api.command(deviceId, 'clear_beacon_slot', { slot: srvMatch.slot });
+                else await api.command(deviceId, 'clear_home_wifi', { slot: srvMatch.slot });
+              } catch {
+                // Best effort: the server list no longer has it, and the slot is cleared the next time it is written.
+              }
+              void qc.invalidateQueries({ queryKey: qk.settings(deviceId) });
+            } else {
+              unhide();
+            }
+            const match = peripheral ? slotsNow?.find(s => s.mac.toLowerCase() === lower) : undefined;
+            if (peripheral && match) {
+              const res = await writeDeviceAnchorBle(peripheral.id, kind, { ...match, enabled: false });
+              if (res.ok) setBleSlots(res.slots);
             }
           })();
         },
@@ -880,7 +884,7 @@ export function DeviceAnchorManager({
             </Pressable>
           </View>
 
-          <Button label={saving ? t('saving') : t('save')} onPress={() => void handleSave()} disabled={saving} />
+          <Button label={t('save')} onPress={handleSave} />
             </ScrollView>
           </View>
         </KeyboardAvoidingView>

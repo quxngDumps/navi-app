@@ -14,7 +14,7 @@ import { hapticSelection } from '@/platform/haptics';
 import { useAccount, useApi } from '@/session/session';
 
 import { Gate, QueueCard, ReadLine, RefreshAction, useGate } from './screens';
-import { ChoiceRow, FormBox, Group, InputRow, Message, NoteText, Page, SaveButton, SliderRow, StepperRow, SwitchRow, T } from './kit';
+import { ChoiceRow, FormBox, Group, InputRow, Message, NoteText, Page, SaveButton, SliderRow, StepperRow, StickyFooter, SwitchRow, T } from './kit';
 import { SHAPE, useM3 } from './m3';
 import { notify, useSmartSave } from './save';
 
@@ -83,7 +83,9 @@ function NameInSmsForm({
           onChange={v => setText(v.slice(0, 19))}
         />
       </Group>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      </StickyFooter>
     </FormBox>
   );
 }
@@ -449,7 +451,7 @@ function ButtonsForm({
           min={minT}
           max={maxT}
           step={stepT}
-          format={v => `${(v / 10).toFixed(1)}s`}
+          format={v => t('seconds_n', { n: (v / 10).toFixed(1) })}
           onChange={setTenths}
         />
         <ChoiceRow
@@ -459,7 +461,9 @@ function ButtonsForm({
         />
         <SwitchRow label={isVi ? 'Bật' : 'Enable'} value={enabled} onChange={setEnabled} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      </StickyFooter>
 
       <OptionPickerSheet
         visible={picker === 'trigger'}
@@ -600,7 +604,9 @@ function MedicalIdForm({
         />
         <InputRow label={t('sm_med_birthday')} value={birthday} onChange={v => setBirthday(v.slice(0, 10))} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      </StickyFooter>
     </FormBox>
   );
 }

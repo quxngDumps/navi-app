@@ -11,6 +11,7 @@ import { Icon } from '@/components/parts';
 import { toast } from '@/components/Toast';
 import { Txt } from '@/components/ui';
 import { qk, useDevice, useDeviceSettings } from '@/hooks/queries';
+import { removeAnchor, upsertAnchor, withAnchorId } from '@/lib/anchorCache';
 import { errorMessage } from '@/lib/format';
 import { hapticNotify, hapticSelection } from '@/platform/haptics';
 import { useApi } from '@/session/session';
@@ -55,7 +56,6 @@ export function WatchWifiScanSheet({
   const settingsQ = useDeviceSettings(deviceId, visible && Boolean(deviceId));
 
   const [scanning, setScanning] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [networks, setNetworks] = useState<WifiScanNetwork[]>([]);
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
@@ -195,6 +195,9 @@ export function WatchWifiScanSheet({
     setSelectedMac(isChecked ? null : key);
   };
 
+  type Anchor = { id?: string; name: string; mac: string; lat?: number | null; lon?: number | null };
+
+  // Cleared on screen at once; the device slot and the server list follow, and come back if the device command fails.
   const handleRemoveExisting = (net: WifiScanNetwork) => {
     if (net.slot === null) return;
     const slot = net.slot;
@@ -204,106 +207,76 @@ export function WatchWifiScanSheet({
         text: t('delete'),
         style: 'destructive',
         onPress: () => {
+          const prevAnchors = qc.getQueryData<Anchor[]>(qk.wifiAnchors);
+          const prevSettings = qc.getQueryData<DeviceSettings>(qk.settings(deviceId));
+          const anchorId = prevAnchors?.find(x => x.mac.toLowerCase() === net.mac.toLowerCase())?.id;
+          setNetworks(prev => prev.map(item => (item.mac.toLowerCase() === net.mac.toLowerCase() ? { ...item, slot: null } : item)));
+          qc.setQueryData<Anchor[]>(qk.wifiAnchors, prev => removeAnchor(prev, net.mac));
+          qc.setQueryData<DeviceSettings>(qk.settings(deviceId), prev =>
+            prev ? { ...prev, settings: { ...prev.settings, home_wifi_slots: (prev.settings.home_wifi_slots ?? []).filter(s => s.slot !== slot) } } : prev,
+          );
+          hapticNotify('success');
           void (async () => {
             try {
               await api.command(deviceId, 'clear_home_wifi', { slot });
-              await api.deleteWifiAnchor(net.mac).catch(() => {});
-              setNetworks(prev =>
-                prev.map(item =>
-                  item.mac.toLowerCase() === net.mac.toLowerCase() ? { ...item, slot: null } : item,
-                ),
-              );
-              await Promise.all([
-                qc.invalidateQueries({ queryKey: qk.settings(deviceId) }),
-                qc.invalidateQueries({ queryKey: ['wifi-anchors'] }),
-              ]);
-              hapticNotify('success');
-              toast(t('saved'));
             } catch (e) {
+              setNetworks(prev => prev.map(item => (item.mac.toLowerCase() === net.mac.toLowerCase() ? { ...item, slot } : item)));
+              qc.setQueryData(qk.wifiAnchors, prevAnchors);
+              qc.setQueryData(qk.settings(deviceId), prevSettings);
               hapticNotify('error');
               toast(errorMessage(t, e), true);
+              return;
             }
+            if (anchorId) await api.deleteWifiAnchor(anchorId).catch(() => {});
+            void qc.invalidateQueries({ queryKey: qk.wifiAnchors });
           })();
         },
       },
     ]);
   };
 
-  const handleSave = async () => {
+  // Shown on the Navi Wi-Fi page at once; the device command and the server list follow in the background.
+  const handleSave = () => {
     const net = selectedMac ? networks.find(n => n.slot === null && n.mac.toLowerCase() === selectedMac) : undefined;
     if (!net) return;
     const slot = freeSlots[0];
     if (slot === undefined) {
-      toast('Tối đa 10 Wi-Fi nhà', true);
+      toast(t('anchor_slots_full', { n: 10 }), true);
       return;
     }
-
-    setSaving(true);
-    try {
-      const pos = deviceQ.data?.position;
-      const hasPos = pos?.lat != null && pos?.lon != null;
-      const cleanName = truncateUtf8Bytes(net.name || net.mac.slice(-8), 15);
-      const displayName = net.name || cleanName;
-      await api.command(deviceId, 'set_home_wifi', {
-        slot,
-        enabled: 1,
-        mac: net.mac,
-        name: cleanName,
-        ...(hasPos ? { lat: pos!.lat!, lon: pos!.lon! } : {}),
-      });
-      await api
-        .saveWifiAnchor({
-          name: displayName,
-          mac: net.mac,
-          lat: hasPos ? pos!.lat! : 0,
-          lon: hasPos ? pos!.lon! : 0,
-        })
-        .catch(() => {});
-
-      // Optimistically update both caches so the saved Wi-Fi appears immediately on the Navi Wi-Fi page.
-      qc.setQueryData<{ name: string; mac: string; lat?: number | null; lon?: number | null }[]>(['wifi-anchors'], prev => {
-        const list = prev ?? [];
-        const entry = {
-          name: displayName,
-          mac: net.mac,
-          lat: hasPos ? pos!.lat! : 0,
-          lon: hasPos ? pos!.lon! : 0,
-        };
-        const idx = list.findIndex(x => x.mac.toLowerCase() === net.mac.toLowerCase());
-        return idx >= 0 ? list.map((x, i) => (i === idx ? { ...x, ...entry } : x)) : [...list, entry];
-      });
-      qc.setQueryData<DeviceSettings>(qk.settings(deviceId), prev => {
-        if (!prev) return prev;
-        const existing = prev.settings.home_wifi_slots ?? [];
-        const nextSlot = {
-          slot,
-          enabled: true,
-          mac: net.mac,
-          name: displayName,
-          lat: hasPos ? pos!.lat! : null,
-          lon: hasPos ? pos!.lon! : null,
-        };
-        const filtered = existing.filter(s => s.slot !== slot && s.mac.toLowerCase() !== net.mac.toLowerCase());
-        return {
-          ...prev,
-          settings: {
-            ...prev.settings,
-            home_wifi_slots: [...filtered, nextSlot],
-          },
-        };
-      });
-
-      void qc.invalidateQueries({ queryKey: qk.settings(deviceId) });
-      void qc.invalidateQueries({ queryKey: ['wifi-anchors'] });
-      hapticNotify('success');
-      toast(t('saved'));
-      onClose();
-    } catch (e) {
-      hapticNotify('error');
-      toast(errorMessage(t, e), true);
-    } finally {
-      setSaving(false);
-    }
+    const pos = deviceQ.data?.position;
+    const hasPos = pos?.lat != null && pos?.lon != null;
+    const cleanName = truncateUtf8Bytes(net.name || net.mac.slice(-8), 15);
+    const displayName = net.name || cleanName;
+    const entry: Anchor = { name: displayName, mac: net.mac, lat: hasPos ? pos!.lat! : 0, lon: hasPos ? pos!.lon! : 0 };
+    const prevAnchors = qc.getQueryData<Anchor[]>(qk.wifiAnchors);
+    const prevSettings = qc.getQueryData<DeviceSettings>(qk.settings(deviceId));
+    qc.setQueryData<Anchor[]>(qk.wifiAnchors, prev => upsertAnchor(prev, entry));
+    qc.setQueryData<DeviceSettings>(qk.settings(deviceId), prev => {
+      if (!prev) return prev;
+      const existing = prev.settings.home_wifi_slots ?? [];
+      const nextSlot = { slot, enabled: true, mac: net.mac, name: displayName, lat: hasPos ? pos!.lat! : null, lon: hasPos ? pos!.lon! : null };
+      const filtered = existing.filter(s => s.slot !== slot && s.mac.toLowerCase() !== net.mac.toLowerCase());
+      return { ...prev, settings: { ...prev.settings, home_wifi_slots: [...filtered, nextSlot] } };
+    });
+    hapticNotify('success');
+    toast(t('saved'));
+    onClose();
+    void (async () => {
+      try {
+        await api.command(deviceId, 'set_home_wifi', { slot, enabled: 1, mac: net.mac, name: cleanName, ...(hasPos ? { lat: pos!.lat!, lon: pos!.lon! } : {}) });
+      } catch (e) {
+        qc.setQueryData(qk.wifiAnchors, prevAnchors);
+        qc.setQueryData(qk.settings(deviceId), prevSettings);
+        hapticNotify('error');
+        toast(errorMessage(t, e), true);
+        return;
+      }
+      const id = await api.saveWifiAnchor(entry as { name: string; mac: string; lat: number; lon: number }).catch(() => null);
+      qc.setQueryData<Anchor[]>(qk.wifiAnchors, prev => withAnchorId(prev, net.mac, id));
+      // No settings refetch here: the server copy only gains the slot when the device reports, and a refetch now would hide it.
+      void qc.invalidateQueries({ queryKey: qk.wifiAnchors });
+    })();
   };
 
   return (
@@ -343,7 +316,7 @@ export function WatchWifiScanSheet({
           <Pressable
             accessibilityRole="button"
             onPress={() => void startScan()}
-            disabled={scanning || saving}
+            disabled={scanning}
             className="active:opacity-70"
             style={[styles.rescanBtn, { backgroundColor: c.surface2 }]}
           >
@@ -460,24 +433,20 @@ export function WatchWifiScanSheet({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            disabled={saving || selectedCount === 0}
-            onPress={() => void handleSave()}
+            disabled={selectedCount === 0}
+            onPress={handleSave}
             className="active:opacity-80"
             style={[
               styles.saveBtn,
               {
                 backgroundColor: c.accent,
-                opacity: saving || selectedCount === 0 ? 0.5 : 1,
+                opacity: selectedCount === 0 ? 0.5 : 1,
               },
             ]}
           >
-            {saving ? (
-              <ActivityIndicator size="small" color={c.onAccent} />
-            ) : (
-              <Txt weight="bold" style={{ color: c.onAccent }}>
-                {selectedCount > 0 ? `Lưu (${selectedCount})` : 'Lưu'}
-              </Txt>
-            )}
+            <Txt weight="bold" style={{ color: c.onAccent }}>
+              {selectedCount > 0 ? `Lưu (${selectedCount})` : 'Lưu'}
+            </Txt>
           </Pressable>
         </View>
       </View>

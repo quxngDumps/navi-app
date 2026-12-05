@@ -5,7 +5,7 @@ import { Button } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { utcLabel } from '@/smart/format';
-import { ChoiceRow, Group, InputRow, LinkText, NoteText, Round, Row, SaveButton, SliderRow, StepperRow, SwitchRow, T } from '@/smart/kit';
+import { ChoiceRow, Group, InputRow, LinkText, NoteText, Round, Row, SaveButton, SliderRow, StepperRow, StickyFooter, SwitchRow, T } from '@/smart/kit';
 import { useM3 } from '@/smart/m3';
 import { notify } from '@/smart/save';
 import { SmartIcon } from '@/smart/SmartIcon';
@@ -142,7 +142,9 @@ function ContactSlotEditor({
         <SwitchRow label={t('sm_phone_switch')} value={call} onChange={setCall} disabled={busy} />
       </Group>
       <NoteText>{t('sm_contact_note')}</NoteText>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={save} />
+      </StickyFooter>
       {initial.enabled && initial.number ? (
         <Button mode="text" textColor={c.error} onPress={remove} disabled={busy} accessibilityLabel={t('sm_contact_remove')}>{t('sm_contact_remove')}</Button>
       ) : null}
@@ -164,11 +166,13 @@ export function BleContinueLocateCard({ link, tell, tellCmd }: { link: Link; tel
         <StepperRow label={t('sm_bt_cl_interval')} value={interval} min={10} max={600} step={10} unit="Sec" onChange={setInterval} disabled={link.busy} />
         <StepperRow label={t('sm_bt_cl_duration')} value={time} min={60} max={1800} step={60} unit="Sec" onChange={setTime} disabled={link.busy} />
       </Group>
-      <SaveButton
-        label={t('sm_save')}
-        busy={link.busy}
-        onPress={() => void link.writeValue(BLE_KEYS.continueLocate, encodeContinueLocateConfig({ interval, time })).then(tell)}
-      />
+      <StickyFooter>
+        <SaveButton
+          label={t('sm_save')}
+          busy={link.busy}
+          onPress={() => void link.writeValue(BLE_KEYS.continueLocate, encodeContinueLocateConfig({ interval, time })).then(tell)}
+        />
+      </StickyFooter>
       <LinkText label={t('sm_bt_cl_start')} busy={link.busy} onPress={() => void link.sendCommand(sid => dataRequest(CONTINUE_LOCATE_ACTION_KEY, sid)).then(tellCmd)} />
     </View>
   );
@@ -197,7 +201,9 @@ export function BleLowBatteryCard({ link, tell }: { link: Link; tell: Tell }) {
         <SliderRow label={t('sm_lb_vthr')} value={v.voiceThreshold} min={10} max={50} format={percent} onChange={voiceThreshold => setV(x => ({ ...x, voiceThreshold }))} disabled={link.busy} />
         <SwitchRow label={t('sm_lb_voice')} value={v.voicePrompt} onChange={voicePrompt => setV(x => ({ ...x, voicePrompt }))} disabled={link.busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.powerAlert, encodePowerAlert(v, raw)).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.powerAlert, encodePowerAlert(v, raw)).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -280,7 +286,9 @@ export function BleTimezoneCard({ link, tell }: { link: Link; tell: Tell }) {
       <Group>
         <StepperRow label={t('sm_tz')} value={minutes} min={-720} max={840} step={15} format={utcLabel} onChange={setMinutes} disabled={link.busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.timezone, encodeTimezone(minutes)).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.timezone, encodeTimezone(minutes)).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -307,7 +315,9 @@ export function BlePhoneSwitchesCard({ link, tell }: { link: Link; tell: Tell })
         <SwitchRow label={t('sm_bt_ph_ring')} value={v.incomingRing} onChange={incomingRing => setV(x => ({ ...x, incomingRing }))} disabled={link.busy} />
         <SwitchRow label={t('sm_bt_ph_vibrate')} value={v.incomingVibrate} onChange={incomingVibrate => setV(x => ({ ...x, incomingVibrate }))} disabled={link.busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.phoneSwitches, encodePhoneSwitchesConfig(v, raw)).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.phoneSwitches, encodePhoneSwitchesConfig(v, raw)).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -330,7 +340,9 @@ export function BleSosCard({ link, tell }: { link: Link; tell: Tell }) {
           <StepperRow label={t('sm_bt_sos_cycle_gap')} value={v.cycleInterval} min={0} max={600} step={5} unit="Sec" onChange={cycleInterval => setV(x => ({ ...x, cycleInterval }))} disabled={link.busy} />
         ) : null}
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.sosOption, encodeSosOptionConfig(v, raw)).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(BLE_KEYS.sosOption, encodeSosOptionConfig(v, raw)).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -371,7 +383,9 @@ export function BleVolumeCard({ link, tell }: { link: Link; tell: Tell }) {
         {spkInit !== null ? <SliderRow label={t('sm_vol_speaker')} value={speaker} min={0} max={100} step={5} format={percent} onChange={setSpeaker} disabled={link.busy} /> : null}
         {prmInit !== null ? <SliderRow label={t('sm_vol_voice')} value={prompt} min={0} max={100} step={5} format={percent} onChange={setPrompt} disabled={link.busy} /> : null}
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
+      </StickyFooter>
     </View>
   );
 }
@@ -383,7 +397,9 @@ export function BleFindCard({ link, tellCmd }: { link: Link; tellCmd: TellCmd })
   return (
     <View style={{ gap: 12 }}>
       <NoteText>{t('sm_bt_find_hint')}</NoteText>
-      <SaveButton label={t('sm_bt_find_btn')} busy={link.busy} onPress={() => void link.sendCommand(findRequest).then(tellCmd)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_bt_find_btn')} busy={link.busy} onPress={() => void link.sendCommand(findRequest).then(tellCmd)} />
+      </StickyFooter>
     </View>
   );
 }
@@ -492,7 +508,9 @@ function LocationItemForm({
         <InputRow label={t('sm_bt_loc_lat')} value={lat} onChange={setLat} keyboardType="numeric" />
         <InputRow label={t('sm_bt_loc_lon')} value={lon} onChange={setLon} keyboardType="numeric" />
       </Group>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={save} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={save} />
+      </StickyFooter>
     </View>
   );
 }
@@ -598,17 +616,19 @@ export function BleWelfareCard({ link, tell }: { link: Link; tell: Tell }) {
         {hasExtended ? <SwitchRow label={t('sm_f_dial')} value={call} onChange={setCall} disabled={link.busy} /> : null}
       </Group>
       {bad ? <NoteText><T variant="bodySmall" color={c.error}>{t('sm_wf_invalid')}</T></NoteText> : null}
-      <SaveButton
-        label={t('sm_save')}
-        busy={link.busy}
-        onPress={() => {
-          if (bad) return notify(t('sm_wf_invalid'));
-          void link.writeValue(
-            BLE_KEYS.welfare,
-            encodeWelfare({ on, intervalSec: minutes * 60, warningSec: hasExtended ? warning : null, call: hasExtended ? call : null }),
-          ).then(tell);
-        }}
-      />
+      <StickyFooter>
+        <SaveButton
+          label={t('sm_save')}
+          busy={link.busy}
+          onPress={() => {
+            if (bad) return notify(t('sm_wf_invalid'));
+            void link.writeValue(
+              BLE_KEYS.welfare,
+              encodeWelfare({ on, intervalSec: minutes * 60, warningSec: hasExtended ? warning : null, call: hasExtended ? call : null }),
+            ).then(tell);
+          }}
+        />
+      </StickyFooter>
     </View>
   );
 }
@@ -628,7 +648,9 @@ export function BleMeasureIntervalCard({ keyId, link, tell }: { keyId: number; l
         <SwitchRow label={t('sm_bt_meas_enable')} value={on} onChange={setOn} disabled={link.busy} />
         <StepperRow label={t('sm_bt_meas_interval')} value={seconds} min={60} max={86400} step={60} format={fmt} onChange={setSeconds} disabled={link.busy} />
       </Group>
-      <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(keyId, encodeMeasureIntervalConfig({ on, seconds })).then(tell)} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={link.busy} onPress={() => void link.writeValue(keyId, encodeMeasureIntervalConfig({ on, seconds })).then(tell)} />
+      </StickyFooter>
     </View>
   );
 }

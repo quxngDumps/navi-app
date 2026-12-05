@@ -15,7 +15,7 @@ import { fmtDateTime, signalQuality, utcLabel } from './format';
 import { FORMS, type Field, type FormSpec, type Values } from './forms';
 import { deviceTitle, useSmartDevice } from './hooks';
 import { useDiscardGuard } from './guards';
-import { ChoiceRow, FormBox, Group, IconBtn, LinkText, Message, ModeListCard, NoteText, Page, PresetFieldRow, SaveButton, SliderRow, Spinner, StepperRow, SwitchRow, T } from './kit';
+import { ChoiceRow, FormBox, Group, IconBtn, LinkText, Message, ModeListCard, NoteText, Page, PresetFieldRow, SaveButton, SliderRow, Spinner, StepperRow, StickyFooter, SwitchRow, T } from './kit';
 import { useM3 } from './m3';
 import { notify, useReadDevice, useSmartSave } from './save';
 
@@ -138,21 +138,30 @@ function FormBody({ id, formKey, spec, settings, online, ts, queue }: { id: stri
     <FormBox>
       <QueueCard id={id} entries={queue} />
       <ReadLine ts={ts} />
-      <Group>{rows.map(f => renderField(f, values, set, t, busy))}</Group>
+      {/* Fields stay editable while a save is on its way; the new values already show. */}
+      <Group>{rows.map(f => renderField(f, values, set, t, false))}</Group>
       {notes.map(n => <NoteText key={n.id}><T variant="bodySmall" color={n.tone === 'error' ? c.error : c.onSurfaceVariant}>{t(n.label)}</T></NoteText>)}
       {modeCards.map(m => (
         <ModeListCard
           key={`modes:${m.id}`}
           title={t(m.label)}
           value={Number(values[m.id])}
-          options={m.options.map(o => ({ value: o.value, label: t(o.label, { n: o.value }), note: t(o.note), disabled: o.disabled, disabledNote: o.disabledNote ? t(o.disabledNote) : undefined }))}
+          options={m.options.map(o => ({
+            value: o.value,
+            label: t(o.label, { n: o.value }),
+            note: t(o.note),
+            disabled: o.disabled,
+            disabledNote: o.disabledNote ? t(o.disabledNote) : undefined,
+            children: o.fields?.length ? <>{o.fields.map(f => renderField(f, values, set, t, false))}</> : undefined,
+          }))}
           onChange={v => set(m.id, v)}
-          disabled={busy}
         />
       ))}
       {problem && problem !== 'sm_wm_unsupported' ? <NoteText><T variant="bodySmall" color={c.error}>{t(problem)}</T></NoteText> : null}
       {!online ? <NoteText>{t('sm_offline_queue')}</NoteText> : null}
-      <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />
+      </StickyFooter>
     </FormBox>
   );
 }

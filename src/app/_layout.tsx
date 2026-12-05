@@ -49,7 +49,7 @@ AppState.addEventListener('change', s => {
 });
 
 // Only screen data that helps an instant/offline start is persisted (in the encrypted cache).
-const PERSISTED = new Set(['devices', 'device', 'alarms', 'zoneEvents', 'state', 'zones', 'health', 'settings', 'beacons', 'wifi-anchors']);
+const PERSISTED = new Set(['devices', 'device', 'alarms', 'zoneEvents', 'state', 'zones', 'health', 'settings', 'beacons', 'wifiAnchors']);
 
 function makePersister(cache: KV) {
   return createAsyncStoragePersister({

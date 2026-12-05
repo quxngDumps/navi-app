@@ -21,8 +21,9 @@ export type Field =
   | { kind: 'modes'; id: string; label: string; options: ModeOption[] }
   | { kind: 'note'; id: string; label: string; tone?: 'error' };
 
-/** i18n keys; `label` takes `{ n: value }`. A disabled option says why with `disabledNote`. */
-export type ModeOption = { value: number; label: string; note: string; disabled?: boolean; disabledNote?: string };
+/** i18n keys; `label` takes `{ n: value }`. A disabled option says why with `disabledNote`. `fields` are the option's own
+ *  settings, shown inside the card under it while it is chosen. */
+export type ModeOption = { value: number; label: string; note: string; disabled?: boolean; disabledNote?: string; fields?: Extract<Field, { kind: 'stepper' }>[] };
 
 export type FormSpec = {
   needs: (keyof EviewSettings)[];
@@ -352,8 +353,10 @@ export const FORMS: Record<string, FormSpec> = {
     names: ['set_mode', 'set_report'],
     fields: (_s, v) => {
       const mode = Number(v.mode);
-      const auto: Field = { kind: 'stepper', id: 'moving', label: 'sm_wm_auto', min: 60, max: 86400, step: 10, unit: 'Sec' };
-      const lazy: Field = { kind: 'stepper', id: 'still', label: 'sm_wm_lazy', min: 300, max: 86400, step: 10, unit: 'Sec' };
+      const auto = { kind: 'stepper', id: 'moving', label: 'sm_wm_auto', min: 60, max: 86400, step: 10, unit: 'Sec' } as const;
+      const lazy = { kind: 'stepper', id: 'still', label: 'sm_wm_lazy', min: 300, max: 86400, step: 10, unit: 'Sec' } as const;
+      // Each other mode carries its own intervals inside its card; the top card holds only mode 6's.
+      const own: Record<number, Extract<Field, { kind: 'stepper' }>[]> = { 2: [auto, lazy], 3: [auto] };
       const recommended = (RECOMMENDED_MODES as readonly number[]).includes(mode);
       return [
         {
@@ -365,7 +368,7 @@ export const FORMS: Record<string, FormSpec> = {
             { label: 'sm_wm_mode6_label', value: 6 },
           ],
         },
-        ...(mode === 2 || mode === 6 ? [auto, lazy] : mode === 3 ? [auto] : []),
+        ...(mode === 6 ? [auto, lazy] : []),
         // A recommended mode is explained here; the other modes carry their explanation in their own card.
         ...(recommended ? ([{ kind: 'note', id: 'note', label: WORKING_MODE_NOTES[mode] ?? 'sm_wm_n1' }] satisfies Field[]) : []),
         {
@@ -376,6 +379,7 @@ export const FORMS: Record<string, FormSpec> = {
             value: n,
             label: 'sm_wm_mode_n',
             note: WORKING_MODE_NOTES[n]!,
+            ...(own[n] ? { fields: own[n] } : {}),
             ...(SERVER_REFUSED_MODES.includes(n) ? { disabled: true, disabledNote: 'sm_wm_server_no' } : {}),
           })),
         },

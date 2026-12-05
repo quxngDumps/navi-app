@@ -1,7 +1,7 @@
 // A setting written over Bluetooth stays on screen until the server's own copy changes.
 import type { DeviceSettings } from '@/api/schemas';
 
-import { clearBluetoothOverlays, rememberBluetoothWrite, withBluetoothWrites } from '../bleOverlay';
+import { clearBluetoothOverlays, forgetWrites, rememberBluetoothWrite, rememberWrite, withBluetoothWrites } from '../bleOverlay';
 
 const server = (ts: string, settings: Record<string, unknown> = {}): DeviceSettings =>
   ({ protocol: 'eview', ts, online: true, settings, radar: undefined, live: undefined, queue: [], queue_done: [] }) as unknown as DeviceSettings;
@@ -60,4 +60,19 @@ it('changes, adds and removes contacts and alarm clocks by their slot', () => {
   ]);
   expect(now.clocks.map((c: { index: number }) => c.index)).toEqual([1, 2]);
   expect(now.clocks[1]).toMatchObject({ on: 1, time: '08:15' });
+});
+
+it('keeps a setting sent through the server on screen across refetches, and drops it if the send fails', () => {
+  const old = server('t1', { report: { mode: 1, moving_s: 180, still_s: 600 } });
+  const pending = [rememberWrite('d1', 'set_mode', { mode: 2 }, 't1'), rememberWrite('d1', 'set_report', { moving_s: 120, still_s: 900 }, 't1')];
+  // A refetch returns the server's unchanged copy: the new values still show.
+  expect(shown(withBluetoothWrites('d1', old)).report).toEqual({ mode: 2, moving_s: 120, still_s: 900 });
+  forgetWrites('d1', pending);
+  expect(shown(withBluetoothWrites('d1', old)).report).toEqual({ mode: 1, moving_s: 180, still_s: 600 });
+});
+
+it('works for a device whose settings have no timestamp yet', () => {
+  const none = { ...server('x', { report: { mode: 1 } }), ts: null } as unknown as DeviceSettings;
+  rememberWrite('d1', 'set_mode', { mode: 6 }, null);
+  expect(shown(withBluetoothWrites('d1', none)).report.mode).toBe(6);
 });

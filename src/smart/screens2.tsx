@@ -12,7 +12,7 @@ import { from12h, repeatLabel, to12h } from './format';
 import { contactName, setContactName } from './localNames';
 import { useDiscardGuard } from './guards';
 import { Gate, QueueCard, ReadLine, RefreshAction, useGate } from './screens';
-import { ChoiceRow, FormBox, Group, InputRow, NoteText, Page, Round, Row, SaveButton, SliderRow, StepperRow, SwitchRow, T, Wheel } from './kit';
+import { ChoiceRow, FormBox, Group, InputRow, NoteText, Page, Round, Row, SaveButton, SliderRow, StepperRow, StickyFooter, SwitchRow, T, Wheel } from './kit';
 import { SHAPE, useM3 } from './m3';
 import { notify, useSmartSave } from './save';
 import { SmartIcon } from './SmartIcon';
@@ -180,7 +180,9 @@ function ContactForm({ id, slot, settings, ts, queue }: { id: string; slot: numb
         <SwitchRow label={t('sm_sms_switch')} value={sms} onChange={setSms} />
       </Group>
       <NoteText>{t('sm_contact_note')}</NoteText>
-      <SaveButton label={t('sm_save')} busy={busy} onPress={() => (!valid ? notify(t('sm_bad_number')) : !dirty ? notify(t('sm_nothing')) : void onSave())} />
+      <StickyFooter>
+        <SaveButton label={t('sm_save')} busy={busy} onPress={() => (!valid ? notify(t('sm_bad_number')) : !dirty ? notify(t('sm_nothing')) : void onSave())} />
+      </StickyFooter>
       {current?.number ? <Button mode="text" textColor={c.error} onPress={remove} disabled={busy} accessibilityLabel={t('sm_contact_remove')}>{t('sm_contact_remove')}</Button> : null}
     </FormBox>
   );
@@ -293,16 +295,18 @@ function ClockForm({ id, index, settings, ts, queue }: { id: string; index: numb
         <TimeWheels hour={v.hour} minute={v.minute} pm={v.pm} onChange={(hour, minute, pm) => setV(x => ({ ...x, hour, minute, pm }))} label={t('sm_alarm_clock')} />
       </View>
       <Group>
-        <SliderRow label={t('sm_ring_time')} value={v.seconds} min={1} max={120} format={s => `${s}s`} onChange={seconds => setV(x => ({ ...x, seconds }))} />
+        <SliderRow label={t('sm_ring_time')} value={v.seconds} min={1} max={120} format={s => t('seconds_n', { n: s })} onChange={seconds => setV(x => ({ ...x, seconds }))} />
         <StepperRow label={t('sm_ring_type')} value={v.ring} min={1} max={3} onChange={ring => setV(x => ({ ...x, ring }))} />
         <ChoiceRow label={t('sm_repeat')} value={repeatLabel(t, v.days)} onPress={() => setRepeat(true)} />
         <SwitchRow label={t('sm_clock_switch')} value={v.on} onChange={on => setV(x => ({ ...x, on }))} />
       </Group>
-      <SaveButton
-        label={t('sm_save')}
-        busy={busy}
-        onPress={() => !dirty ? notify(t('sm_nothing')) : void save([['set_clock', { index, on: v.on, time: from12h(v.hour, v.minute, v.pm), days: v.days, seconds: v.seconds, ring: v.ring }]]).then(o => { if (o !== 'error') { allowLeave(); router.back(); } })}
-      />
+      <StickyFooter>
+        <SaveButton
+          label={t('sm_save')}
+          busy={busy}
+          onPress={() => !dirty ? notify(t('sm_nothing')) : void save([['set_clock', { index, on: v.on, time: from12h(v.hour, v.minute, v.pm), days: v.days, seconds: v.seconds, ring: v.ring }]]).then(o => { if (o !== 'error') { allowLeave(); router.back(); } })}
+        />
+      </StickyFooter>
       <RepeatSheet visible={repeat} mask={v.days} onChange={days => setV(x => ({ ...x, days }))} onClose={() => setRepeat(false)} />
     </FormBox>
   );
@@ -343,11 +347,13 @@ function DndForm({ id, settings, ts, queue }: { id: string; settings: EviewSetti
       {block('start', t('sm_dnd_start'))}
       {block('end', t('sm_dnd_end'))}
       <Group><SwitchRow label={t('sm_dnd_mode')} value={v.on} onChange={on => { setSent(false); setV(x => ({ ...x, on })); }} /></Group>
-      <SaveButton
-        label={t('sm_save')}
-        busy={busy}
-        onPress={() => !dirty ? notify(t('sm_nothing')) : void save([['set_dnd', { on: v.on, start: from12h(v.start.hour, v.start.minute, v.start.pm), end: from12h(v.end.hour, v.end.minute, v.end.pm) }]]).then(o => { if (o !== 'error') setSent(true); })}
-      />
+      <StickyFooter>
+        <SaveButton
+          label={t('sm_save')}
+          busy={busy}
+          onPress={() => !dirty ? notify(t('sm_nothing')) : void save([['set_dnd', { on: v.on, start: from12h(v.start.hour, v.start.minute, v.start.pm), end: from12h(v.end.hour, v.end.minute, v.end.pm) }]]).then(o => { if (o !== 'error') setSent(true); })}
+        />
+      </StickyFooter>
     </FormBox>
   );
 }

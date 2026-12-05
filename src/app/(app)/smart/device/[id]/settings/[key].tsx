@@ -31,7 +31,7 @@ export default function SmartSettingScreen() {
   const isForm = !!FORMS[key ?? ''];
   const family = useSmartFamily(id);
   const title = tile ? t(`sm_tile_${tile.key}`) : key === 'motionAlarm' ? t('sm_motion_alarm') : key === 'noMotionAlarm' ? t('sm_nomotion_alarm') : t('sm_device_settings');
-  if (!id || !key || (!tile && !isForm) || tile?.state === 'soon') return <Page title={title}><Message>{t('sm_tile_na')}</Message></Page>;
+  if (!id || !key || (!tile && !isForm) || tile?.state === 'soon') return <Page title={title}><Message>{t(key === 'internet' ? 'sm_tile_internet_ble' : 'sm_tile_na')}</Message></Page>;
   // A ReachFar watch has its own two screens; everything else in the grid is EView only.
   if (family === 'reachfar') {
     if (key === 'contacts') return <ReachfarContacts id={id} title={t('sm_contact_list')} />;

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Image, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import type { Device } from '@/api/schemas';
 import { qk } from '@/hooks/queries';
 import { errorMessage } from '@/lib/format';
 import { useApi } from '@/session/session';
@@ -35,13 +36,19 @@ export default function SmartProfile() {
     // The server unassigns a device whose name is emptied, so a name is required once it has one.
     if (!value.trim()) return notify(t('sm_profile_need_name'));
     if (!dirty) return notify(t('sm_saved'));
+    // The new name shows everywhere at once; the old one comes back if the server refuses.
+    const next = value.trim();
+    const prev = qc.getQueryData<Device[]>(qk.devices);
+    qc.setQueryData<Device[]>(qk.devices, list => list?.map(d => (d.id === id ? { ...d, name: next } : d)));
+    setName(null);
+    notify(t('sm_saved'));
     setBusy(true);
     try {
-      await api.setDeviceName(id, value.trim());
-      await qc.invalidateQueries({ queryKey: qk.devices });
-      setName(null);
-      notify(t('sm_saved'));
+      await api.setDeviceName(id, next);
+      void qc.invalidateQueries({ queryKey: qk.devices });
     } catch (e) {
+      qc.setQueryData(qk.devices, prev);
+      setName(next);
       notify(errorMessage(t, e));
     } finally {
       setBusy(false);

@@ -27,7 +27,9 @@ export default function SmartSettingsGrid() {
   // Warm settings cache while viewing the grid so opening any tile is instant.
   const settingsQ = useDeviceSettings(id);
   const loadedSettings = settingsQ.data?.settings;
-  const note = (key: string, soon: boolean) => (soon ? t(BLE_TILES.has(key as never) ? 'sm_tile_ble' : 'sm_tile_na') : null);
+  // Network settings are kept off the server on purpose (a wrong APN or server address strands the device); say where they are.
+  const note = (key: string, soon: boolean) =>
+    soon ? t(key === 'internet' ? 'sm_tile_internet_ble' : BLE_TILES.has(key as never) ? 'sm_tile_ble' : 'sm_tile_na') : null;
 
   const confirmPowerAction = (kind: 'reboot' | 'shutdown') => {
     const title =

@@ -75,7 +75,8 @@ export default function SmartGeofence() {
       parent?.setOptions({ gestureEnabled: true });
     };
   }, [isEditing, navigation]);
-  const [busy, setBusy] = useState(false);
+  // Ids for zones shown before the server has given them one.
+  const pendingSeq = useRef(0);
   const [phoneBusy, setPhoneBusy] = useState(false);
   const [phoneFix, setPhoneFix] = useState<PhoneFix | undefined>(undefined);
   const [intent, setIntent] = useState<MapIntent | undefined>(undefined);
@@ -115,29 +116,37 @@ export default function SmartGeofence() {
 
   const refresh = () => qc.invalidateQueries({ queryKey: qk.zones });
 
-  const handleSave = async () => {
-    if (!draft || busy) return;
+  // The zone shows on the map and the editor closes at once; the server save follows and is undone if it fails.
+  const handleSave = () => {
+    if (!draft) return;
     const cleanName = nameRef.current.trim() || `${isVi ? 'Vùng' : 'Zone'} ${mine.length + 1}`;
-    setBusy(true);
-    try {
-      await api.saveZone({
-        ...(draft.existingId ? { id: Number(draft.existingId) } : {}),
-        name: cleanName,
-        lat: draft.center[1],
-        lon: draft.center[0],
-        radius: draft.radius,
-        device: id,
-        direction: draft.direction,
-        enabled: draft.enabled,
-      });
-      await refresh();
-      toast(t('sm_zone_saved'));
-      setDraft(null);
-    } catch (e) {
-      toast(errorMessage(t, e), true);
-    } finally {
-      setBusy(false);
-    }
+    const prev = qc.getQueryData<Zone[]>(qk.zones);
+    const tempId = draft.existingId ?? `pending-${++pendingSeq.current}`;
+    const shown: Zone = {
+      id: tempId, name: cleanName, lat: draft.center[1], lon: draft.center[0], radius: draft.radius, device: id,
+      active: true, direction: draft.direction, enabled: draft.enabled,
+    };
+    qc.setQueryData<Zone[]>(qk.zones, list => [...(list ?? []).filter(z => z.id !== tempId), shown]);
+    setDraft(null);
+    toast(t('sm_zone_saved'));
+    void (async () => {
+      try {
+        await api.saveZone({
+          ...(draft.existingId ? { id: Number(draft.existingId) } : {}),
+          name: cleanName,
+          lat: draft.center[1],
+          lon: draft.center[0],
+          radius: draft.radius,
+          device: id,
+          direction: draft.direction,
+          enabled: draft.enabled,
+        });
+        void refresh();
+      } catch (e) {
+        qc.setQueryData(qk.zones, prev);
+        toast(errorMessage(t, e), true);
+      }
+    })();
   };
 
   const handleDelete = (zoneId: string, zoneName: string) => {
@@ -147,16 +156,17 @@ export default function SmartGeofence() {
         text: t('sm_zone_delete'),
         style: 'destructive',
         onPress: () => {
-          void (async () => {
-            try {
-              await api.deleteZone(zoneId);
-              await refresh();
-              toast(t('sm_zone_deleted'));
-              setDraft(null);
-            } catch (e) {
+          const prev = qc.getQueryData<Zone[]>(qk.zones);
+          qc.setQueryData<Zone[]>(qk.zones, list => (list ?? []).filter(z => z.id !== zoneId));
+          setDraft(null);
+          toast(t('sm_zone_deleted'));
+          void api.deleteZone(zoneId).then(
+            () => void refresh(),
+            e => {
+              qc.setQueryData(qk.zones, prev);
               toast(errorMessage(t, e), true);
-            }
-          })();
+            },
+          );
         },
       },
     ]);
@@ -225,18 +235,13 @@ export default function SmartGeofence() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('sm_save')}
-            onPress={() => void handleSave()}
-            disabled={busy}
+            onPress={handleSave}
             className="active:opacity-70"
             style={[styles.headerAction, { justifyContent: 'flex-end' }]}
           >
-            {busy ? (
-              <ActivityIndicator size="small" color={c.accent} />
-            ) : (
-              <Txt weight="bold" style={{ color: c.accent, fontSize: 15 }}>
-                {t('sm_save')}
-              </Txt>
-            )}
+            <Txt weight="bold" style={{ color: c.accent, fontSize: 15 }}>
+              {t('sm_save')}
+            </Txt>
           </Pressable>
         </View>
 

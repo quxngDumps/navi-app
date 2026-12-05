@@ -1501,6 +1501,7 @@ const APP_VI = {
   anchor_bad_mac: 'Địa chỉ MAC không hợp lệ (ví dụ AA:BB:CC:DD:EE:FF).',
   beacon_qr_denied: 'Chưa cấp quyền camera để quét mã QR.',
   beacon_qr_unavailable: 'Bản cài này chưa có camera. Hãy cài bản mới hơn để quét mã QR.',
+  anchor_slots_full: 'Thiết bị đã đủ {n} mục. Hãy xóa bớt một mục trước.',
   ble_perm_denied: 'Chưa cấp quyền Bluetooth để quét thiết bị gần đây.',
 };
 
@@ -2990,6 +2991,7 @@ const APP_EN: Record<keyof typeof APP_VI, string> = {
   anchor_bad_mac: 'Invalid MAC address (e.g. AA:BB:CC:DD:EE:FF).',
   beacon_qr_denied: 'Camera permission is needed to scan QR codes.',
   beacon_qr_unavailable: 'This build has no camera support. Install a newer build to scan QR codes.',
+  anchor_slots_full: 'The device already holds {n} entries. Delete one first.',
   ble_perm_denied: 'Bluetooth permission is needed to scan nearby devices.',
 };
 
