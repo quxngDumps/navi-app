@@ -21,7 +21,6 @@ permissions:
   contents: read
 
 env:
-  APP_VARIANT: safety
   EXPO_NO_TELEMETRY: '1'
   CI: '1'
 

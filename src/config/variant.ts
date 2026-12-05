@@ -1,36 +1,32 @@
-import Constants from 'expo-constants';
+// Navi Safety is the only app built from this source (since 2026-12-05). These helpers stay so the code that still
+// branches on the product keeps compiling; outside tests they always answer "safety". The NaviCare ("smart") branches
+// they guard are dead code, removed screen by screen in the cleanup milestone. Tests can still switch with the overrides.
 
 export type ProductVariant = 'safety' | 'smart';
 
 let testOverride: ProductVariant | null = null;
 let testSmartFakeOverride: boolean | null = null;
 
+/** Tests only. */
 export function setTestProductVariant(variant: ProductVariant | null) {
   testOverride = variant;
 }
 
+/** Tests only. */
 export function setTestSmartFake(enabled: boolean | null) {
   testSmartFakeOverride = enabled;
 }
 
 export function getProductVariant(): ProductVariant {
-  if (testOverride) return testOverride;
-  const extra = Constants.expoConfig?.extra;
-  if (extra?.product === 'safety' || extra?.isSafety === true) return 'safety';
-  if (extra?.product === 'smart') return 'smart';
-  const v = extra?.variant ?? process.env.EXPO_PUBLIC_APP_VARIANT ?? process.env.APP_VARIANT;
-  return v === 'safety' || v === 'safety-fake' ? 'safety' : 'smart';
+  return testOverride ?? 'safety';
 }
 
 export const isSafetyVariant = (): boolean => getProductVariant() === 'safety';
 
-/** NaviCare (formerly NaviCare Smart): the EView locator hub + stack (no tabs). */
+/** Retired NaviCare (formerly NaviCare Smart). Always false outside tests. */
 export const isSmartVariant = (): boolean => getProductVariant() === 'smart';
 
-/** True only for the NaviCare fake build variant (used to test BLE settings offline). */
+/** Retired NaviCare Fake build (offline BLE settings testing). Always false outside tests. */
 export function isSmartFakeVariant(): boolean {
-  if (testSmartFakeOverride !== null) return testSmartFakeOverride;
-  const extra = Constants.expoConfig?.extra;
-  const v = extra?.variant ?? process.env.EXPO_PUBLIC_APP_VARIANT ?? process.env.APP_VARIANT;
-  return v === 'fake' || v === 'smart-fake';
+  return testSmartFakeOverride ?? false;
 }

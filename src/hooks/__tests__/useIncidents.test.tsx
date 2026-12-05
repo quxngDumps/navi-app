@@ -21,12 +21,11 @@ jest.mock('@/state/selection', () => ({ useSelectedWatch: () => ({ id: 'A' }) })
 beforeEach(() => { jest.useFakeTimers({ now: Date.parse('2026-10-24T10:00:00Z') }); clearProfiles(); });
 afterEach(() => jest.useRealTimers());
 
-it('updates both cached report state and the badge at expiry without another server response', async () => {
-  const view = await renderHook(() => ({ incidents: useIncidents(mockAlarms), badge: useOpenIncidentCount() }));
-  expect(view.result.current.badge).toBe(1);
+it('closes a cached report at expiry without another server response', async () => {
+  const view = await renderHook(() => ({ incidents: useIncidents(mockAlarms) }));
+  expect(view.result.current.incidents[0]?.state).not.toBe('closed');
   await act(async () => { await jest.advanceTimersByTimeAsync(INCIDENT_OPEN_MS + 1); });
   expect(view.result.current.incidents[0]?.state).toBe('closed');
-  expect(view.result.current.badge).toBe(0);
 });
 
 it('clears the red badge on local acknowledgement while retaining the incident, then marks it false', async () => {

@@ -14,7 +14,7 @@ it('qualifies an offline value in words and gray, preserving the value and its a
   jest.useFakeTimers({ now: Date.parse('2026-10-24T10:00:00Z') });
   const view = await render(<StaleValue value="17%" ts="2026-10-22T10:00:00Z" online={false} />);
   expect(view.getByLabelText('17%, Last known, 2 d ago')).toBeTruthy();
-  expect(StyleSheet.flatten(view.getByText('17%').props.style).color).toBe(palettes.light.text2);
+  expect(StyleSheet.flatten(view.getByText('17%').props.style).color).toBe(palettes.safetyLight.text2);
 });
 
 it('expires a cached position on screen without a network response', async () => {

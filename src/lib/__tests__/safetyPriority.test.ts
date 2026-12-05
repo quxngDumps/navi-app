@@ -46,7 +46,6 @@ it('writes the waiting time as minutes and seconds, then hours, then days', () =
 });
 
 it('reads a silent (overdue) or offline device as not connected in Navi Safety, whatever the online flag says', () => {
-  expect(devicesSchema.parse([{ id: '1', online: true, status: 'overdue' }])[0]!.online).toBe(true);
   setTestProductVariant('safety');
   const rows = devicesSchema.parse([
     { id: '1', online: true, status: 'overdue' },

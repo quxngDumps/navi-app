@@ -1,23 +1,19 @@
-// Expo skips prebuild when android/ exists. Keep the generated app ID in sync when switching variants,
-// and skip redundant prebuild runs when native inputs are unchanged so Gradle reuses compiled C++ (.cxx) artifacts.
+// Builds Navi Safety (com.navi.safety), the only app in this source. Expo skips prebuild when android/ exists, so this
+// regenerates it when it was made for another app ID (an old NaviCare build), and skips redundant prebuild runs when
+// native inputs are unchanged so Gradle reuses compiled C++ (.cxx) artifacts.
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
-function buildPlan(variant, gradle, args = [], opts = {}) {
-  if (!['fake', 'prod', 'safety', 'safety-fake'].includes(variant)) throw new Error('Expected fake, prod, safety, or safety-fake app variant');
+const APP_ID = 'com.navi.safety';
+
+function buildPlan(gradle, args = [], opts = {}) {
   const forceClean = args.includes('--clean');
   const cleanArgs = args.filter(arg => arg !== '--clean');
   const apkOnly = cleanArgs.includes('--apk-only');
   if (apkOnly && cleanArgs.some(arg => arg !== '--apk-only')) throw new Error('--apk-only does not accept device or run arguments');
-  const appIds = {
-    prod: 'com.navi.care',
-    fake: 'com.navi.care.fake',
-    safety: 'com.navi.safety',
-    'safety-fake': 'com.navi.safety.fake',
-  };
-  const appId = appIds[variant] || 'com.navi.care';
+  const appId = APP_ID;
   const generatedId = gradle.match(/\bapplicationId\s+['"]([^'"]+)['"]/)?.[1];
   const needsClean = forceClean || (!!generatedId && generatedId !== appId);
   const skipPrebuild = !needsClean && !!opts.skipPrebuild && generatedId === appId;
@@ -33,8 +29,8 @@ function buildPlan(variant, gradle, args = [], opts = {}) {
   return { appId, commands };
 }
 
-function prebuildFingerprint(root, variant, appId) {
-  const hash = createHash('sha256').update(`${variant}:${appId}\n`);
+function prebuildFingerprint(root, appId) {
+  const hash = createHash('sha256').update(`${appId}\n`);
   const files = ['app.config.ts', 'package.json', 'google-services.json', '.env'];
   for (const dir of ['plugins', 'assets/locales', 'assets/safety/locales']) {
     try {
@@ -54,7 +50,7 @@ function prebuildFingerprint(root, variant, appId) {
 }
 
 function main() {
-  const [variant, ...args] = process.argv.slice(2);
+  const args = process.argv.slice(2);
   const root = path.resolve(__dirname, '..');
   let gradle = '';
   try {
@@ -69,12 +65,12 @@ function main() {
   } catch {
     previousStamp = '';
   }
-  const initialPlan = buildPlan(variant, gradle, args);
-  const nextStamp = prebuildFingerprint(root, variant, initialPlan.appId);
-  const plan = buildPlan(variant, gradle, args, { skipPrebuild: previousStamp === nextStamp });
+  const initialPlan = buildPlan(gradle, args);
+  const nextStamp = prebuildFingerprint(root, initialPlan.appId);
+  const plan = buildPlan(gradle, args, { skipPrebuild: previousStamp === nextStamp });
   const cli = path.join(path.dirname(require.resolve('expo/package.json')), 'bin/cli');
   const androidHome = process.env.ANDROID_HOME || path.join(process.env.HOME || '', 'Library/Android/sdk');
-  const env = { ...process.env, APP_VARIANT: variant, ANDROID_HOME: androidHome };
+  const env = { ...process.env, ANDROID_HOME: androidHome };
   const skipped = plan.commands[0][0] !== 'prebuild';
   console.log(`Building ${plan.appId}${args.includes('release') || args.includes('--apk-only') ? ' (release)' : ''}${skipped ? ' (reusing android/)' : ''}`);
   for (const command of plan.commands) {
