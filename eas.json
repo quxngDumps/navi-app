@@ -1,0 +1,9 @@
+{
+  "build": {
+    "production": {
+      "env": {
+        "PUSH_ENABLED": "1"
+      }
+    }
+  }
+}

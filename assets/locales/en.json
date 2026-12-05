@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "NaviCare uses your location to show where you are relative to your loved one."
+  }
+}

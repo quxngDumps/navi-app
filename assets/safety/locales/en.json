@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSLocationWhenInUseUsageDescription": "Navi Safety uses your location to show where you are on the map."
+  }
+}
