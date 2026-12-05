@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { from12h, repeatLabel, to12h } from '@/smart/format';
-import { ChoiceRow, Group, InputRow, LinkText, NoteText, OptionSheet, Round, Row, SaveButton, SliderRow, StepperRow, SwitchRow, T, Wheel } from '@/smart/kit';
+import { OTHER_MODES, RECOMMENDED_MODES, WORKING_MODE_NOTES } from '@/smart/forms';
+import { ChoiceRow, Group, InputRow, LinkText, ModeListCard, NoteText, OptionSheet, PresetFieldRow, Round, Row, SaveButton, SliderRow, StepperRow, SwitchRow, T, Wheel } from '@/smart/kit';
 import { SHAPE, useM3 } from '@/smart/m3';
 import { notify } from '@/smart/save';
 import { SmartIcon } from '@/smart/SmartIcon';
@@ -22,7 +23,6 @@ import { describeValue, firmwareVersion, INFO_KEYS, moduleNumber, systemRequest 
 import type { Link } from './LinkContext';
 import type { Tell, TellCmd } from './BleEditors';
 
-const WORKING_MODE_NOTES: Record<number, string> = { 1: 'sm_wm_n1', 2: 'sm_wm_n2', 3: 'sm_wm_n3', 4: 'sm_wm_n4', 5: 'sm_wm_n5', 6: 'sm_wm_n6' };
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 const MERIDIEM = ['AM', 'PM'];
@@ -102,12 +102,26 @@ export function BleWorkingModeCard({ link, tell }: { link: Link; tell: Tell }) {
   return (
     <View style={{ gap: 12 }}>
       <Group>
-        <StepperRow label={t('sm_wm_mode')} value={mode} min={1} max={6} onChange={setMode} disabled={link.busy} />
+        <PresetFieldRow
+          label={t('sm_wm_recommended')}
+          value={mode}
+          options={[{ label: 'sm_wm_mode1_label', value: 1 }, { label: 'sm_wm_mode6_label', value: 6 }]}
+          onChange={setMode}
+          disabled={link.busy}
+        />
         {needsMoving && tiInit ? <StepperRow label={t('sm_wm_auto')} value={moving} min={60} max={86400} step={10} unit="Sec" onChange={setMoving} disabled={link.busy} /> : null}
         {needsBoth && tiInit ? <StepperRow label={t('sm_wm_lazy')} value={still} min={300} max={86400} step={10} unit="Sec" onChange={setStill} disabled={link.busy} /> : null}
         {needsWork ? <StepperRow label={t('sm_wm_work')} value={workTime} min={600} max={604800} step={60} unit="Sec" onChange={setWorkTime} disabled={link.busy} /> : null}
       </Group>
-      <NoteText>{t(WORKING_MODE_NOTES[mode] ?? 'sm_wm_n1')}</NoteText>
+      {/* A recommended mode is explained here; the other modes carry their explanation in their own card. */}
+      {(RECOMMENDED_MODES as readonly number[]).includes(mode) ? <NoteText>{t(WORKING_MODE_NOTES[mode] ?? 'sm_wm_n1')}</NoteText> : null}
+      <ModeListCard
+        title={t('sm_wm_other')}
+        value={mode}
+        options={OTHER_MODES.map(n => ({ value: n, label: t('sm_wm_mode_n', { n }), note: t(WORKING_MODE_NOTES[n]!) }))}
+        onChange={setMode}
+        disabled={link.busy}
+      />
       {invalid ? <NoteText><T variant="bodySmall" color={c.error}>{t('sm_wm_invalid')}</T></NoteText> : null}
       <SaveButton label={t('sm_save')} busy={link.busy} onPress={save} />
     </View>
@@ -288,14 +302,13 @@ export function BleOverspeedCard({ link, tell }: { link: Link; tell: Tell }) {
   );
 }
 
-// ---------- 19. Buttons (0x20 SOS, 0x21 Call 1, 0x22 Call 2) ----------
+// ---------- 19. Buttons (0x20 SOS, 0x21 Call 1; Call 2 at 0x22 is not offered) ----------
 
 export function BleButtonsCard({ link, tell }: { link: Link; tell: Tell }) {
   const { t } = useTranslation();
   const entries = [
     { key: BLE_KEYS.sosButton, label: 'sm_ro_sos_button', isSos: true },
     { key: BLE_KEYS.call1Button, label: 'sm_ro_call1_button', isSos: false },
-    { key: BLE_KEYS.call2Button, label: 'sm_ro_call2_button', isSos: false },
   ];
   const anyReported = entries.some(e => decodeButtonConfig(link.values[e.key], e.isSos) !== null);
   if (!anyReported) return <NoteText>{t('sm_ro_none')}</NoteText>;

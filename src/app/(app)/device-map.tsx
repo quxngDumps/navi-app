@@ -13,6 +13,7 @@ import { Txt } from '@/components/ui';
 import { useDevice, useDevices, useDeviceSettings, usePlaceName } from '@/hooks/queries';
 import { fetchPhoneCoords, formatCoords } from '@/lib/anchorUtils';
 import { ago, errorMessage } from '@/lib/format';
+import { signalOf } from '@/lib/status';
 import type { MapIntent } from '@/lib/locationMap';
 import type { PhoneFix } from '@/lib/phoneLocation';
 import { useAccount, useApi } from '@/session/session';
@@ -145,6 +146,9 @@ export default function DeviceMapScreen() {
   const online = Boolean(device?.online);
   const battery = device?.battery ?? null;
   const lowBat = battery !== null && battery <= 20;
+  // Mobile signal from the last report. Offline already shows as the status dot and battery pill, so no reading then.
+  const signal = signalOf(detailQ.data);
+  const showSignal = online && signal !== 'unknown';
   const srcText = shortSourceLabel(t, pos);
   const updatedText = ago(t, pos?.ts ?? device?.last_seen ?? null);
   const workMode = settingsQ.data?.settings?.report?.mode;
@@ -246,26 +250,39 @@ export default function DeviceMapScreen() {
             ) : null}
           </View>
 
-          <View
-            style={[
-              styles.batPill,
-              {
-                backgroundColor: !online ? c.surface2 : lowBat ? c.sosWeak : c.okWeak,
-              },
-            ]}
-          >
-            <Icon
-              name={lowBat ? 'battery-alert' : 'battery'}
-              size={14}
-              color={!online ? c.text2 : lowBat ? c.sosText : c.ok}
-            />
-            <Txt
-              variant="caption"
-              weight="bold"
-              style={{ color: !online ? c.text2 : lowBat ? c.sosText : c.ok }}
+          <View style={styles.pills}>
+            {showSignal ? (
+              <View
+                accessibilityLabel={`${t('sm_ci_quality')}: 4G ${t(`signal_${signal}`)}`}
+                style={[styles.batPill, { backgroundColor: signal === 'weak' ? c.warnWeak : c.surface2 }]}
+              >
+                <Icon name="signal-cellular-outline" size={14} color={signal === 'weak' ? c.warn : c.text2} />
+                <Txt variant="caption" weight="bold" style={{ color: signal === 'weak' ? c.warn : c.title }}>
+                  4G {t(`signal_${signal}`)}
+                </Txt>
+              </View>
+            ) : null}
+            <View
+              style={[
+                styles.batPill,
+                {
+                  backgroundColor: !online ? c.surface2 : lowBat ? c.sosWeak : c.okWeak,
+                },
+              ]}
             >
-              {battery !== null ? `${battery}%` : t('offline')}
-            </Txt>
+              <Icon
+                name={lowBat ? 'battery-alert' : 'battery'}
+                size={14}
+                color={!online ? c.text2 : lowBat ? c.sosText : c.ok}
+              />
+              <Txt
+                variant="caption"
+                weight="bold"
+                style={{ color: !online ? c.text2 : lowBat ? c.sosText : c.ok }}
+              >
+                {battery !== null ? `${battery}%` : t('offline')}
+              </Txt>
+            </View>
           </View>
         </View>
 
@@ -516,6 +533,7 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  pills: { alignItems: 'flex-end', gap: 6 },
   batPill: {
     flexDirection: 'row',
     alignItems: 'center',

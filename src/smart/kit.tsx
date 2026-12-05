@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState, Children, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Animated, Modal, Pressable, RefreshControl, ScrollView, Text, View,
+  ActivityIndicator, Animated, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
   type ScrollViewInstance, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { Button, TextInput, TouchableRipple } from 'react-native-paper';
@@ -348,6 +348,127 @@ export function InputRow({ label, value, onChange, placeholder, keyboardType, ed
 export function NoteText({ children }: { children: ReactNode }) {
   const { c } = useM3();
   return <T variant="bodySmall" color={c.onSurfaceVariant} style={{ paddingHorizontal: 4 }}>{children}</T>;
+}
+
+/** A labelled row of equal buttons; one is chosen (or a range around it, for presets that stand for several values). */
+export function PresetFieldRow({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: number;
+  options: { label: string; value: number; range?: [number, number] }[];
+  onChange: (v: number) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { c } = useM3();
+  return (
+    <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+      <T variant="bodyLarge" color={disabled ? c.onSurfaceVariant : c.onSurface}>
+        {label}
+      </T>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {options.map(opt => {
+          const active = opt.range ? value >= opt.range[0] && value <= opt.range[1] : value === opt.value;
+          return (
+            <Pressable
+              key={opt.label}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active, disabled }}
+              disabled={disabled}
+              onPress={() => onChange(opt.value)}
+              className="active:opacity-75"
+              style={{
+                flex: 1,
+                minHeight: 46,
+                paddingHorizontal: 8,
+                paddingVertical: 10,
+                borderRadius: SHAPE.md,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: active ? c.primary : c.surfaceContainer,
+                opacity: disabled ? 0.5 : 1,
+              }}
+            >
+              <T
+                variant="labelLarge"
+                color={active ? c.onPrimary : c.onSurface}
+                style={{ textAlign: 'center', fontSize: 13 }}
+              >
+                {t(opt.label)}
+              </T>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/** A titled card of radio choices, each with a line saying what it does. A disabled choice says why. */
+export function ModeListCard({ title, value, options, onChange, disabled }: {
+  title: string;
+  value: number;
+  options: { value: number; label: string; note: string; disabled?: boolean; disabledNote?: string }[];
+  onChange: (v: number) => void;
+  disabled?: boolean;
+}) {
+  const { c } = useM3();
+  return (
+    <View style={{ gap: 8 }}>
+      <T variant="titleSmall" color={c.onSurfaceVariant} style={{ paddingHorizontal: 4 }}>{title}</T>
+      <Group>
+        {options.map((o, i) => {
+          const active = value === o.value;
+          const off = disabled || o.disabled;
+          return (
+            <Pressable
+              key={o.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active, disabled: off }}
+              accessibilityLabel={[o.label, o.note, o.disabled ? o.disabledNote : null].filter(Boolean).join('. ')}
+              disabled={off}
+              onPress={() => onChange(o.value)}
+              className="active:opacity-75"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                gap: 14,
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth,
+                borderTopColor: c.outlineVariant,
+              }}
+            >
+              <View
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 10,
+                  borderWidth: 2,
+                  borderColor: active ? c.primary : o.disabled ? c.outlineVariant : c.outline,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginTop: 2,
+                }}
+              >
+                {active ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.primary }} /> : null}
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T variant="bodyLarge" color={o.disabled ? c.onSurfaceVariant : c.onSurface}>{o.label}</T>
+                <T variant="bodySmall" color={c.onSurfaceVariant}>{o.note}</T>
+                {o.disabled && o.disabledNote ? <T variant="bodySmall" color={c.onSurfaceVariant} style={{ fontStyle: 'italic' }}>{o.disabledNote}</T> : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </Group>
+    </View>
+  );
 }
 
 /** Filled button, full width. Always looks enabled; a tap with nothing to do says so (the screens decide). */

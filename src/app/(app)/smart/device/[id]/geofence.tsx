@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -58,6 +58,8 @@ export default function SmartGeofence() {
   }, [device?.position]);
 
   const [draft, setDraft] = useState<DraftZone | null>(null);
+  // The name being typed. Kept out of `draft` so a keystroke never re-renders the map; copied in when typing ends.
+  const nameRef = useRef('');
   const navigation = useNavigation();
   const isEditing = draft !== null;
 
@@ -86,9 +88,10 @@ export default function SmartGeofence() {
 
   const openNew = () => {
     const startCenter = deviceCenter ?? DEFAULT_CENTER;
+    nameRef.current = `${isVi ? 'Vùng' : 'Zone'} ${mine.length + 1}`;
     setDraft({
       existingId: null,
-      name: `${isVi ? 'Vùng' : 'Zone'} ${mine.length + 1}`,
+      name: nameRef.current,
       center: startCenter,
       radius: 300,
       direction: 'out',
@@ -98,6 +101,7 @@ export default function SmartGeofence() {
   };
 
   const openEdit = (z: Zone) => {
+    nameRef.current = z.name;
     setDraft({
       existingId: z.id,
       name: z.name,
@@ -113,7 +117,7 @@ export default function SmartGeofence() {
 
   const handleSave = async () => {
     if (!draft || busy) return;
-    const cleanName = draft.name.trim() || `${isVi ? 'Vùng' : 'Zone'} ${mine.length + 1}`;
+    const cleanName = nameRef.current.trim() || `${isVi ? 'Vùng' : 'Zone'} ${mine.length + 1}`;
     setBusy(true);
     try {
       await api.saveZone({
@@ -194,7 +198,7 @@ export default function SmartGeofence() {
     ];
 
     return (
-      <View style={[styles.root, { backgroundColor: c.bg }]}>
+      <KeyboardAvoidingView style={[styles.root, { backgroundColor: c.bg }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View
           style={[
             styles.editorHeader,
@@ -318,12 +322,13 @@ export default function SmartGeofence() {
             <Txt variant="caption" weight="semibold" muted style={{ width: 68 }}>
               {isVi ? 'Tên vùng' : 'Name'}
             </Txt>
-            <TextInput
-              value={draft.name}
-              onChangeText={v => setDraft(d => (d ? { ...d, name: v.slice(0, 40) } : d))}
+            <ZoneNameField
+              key={draft.existingId ?? 'new'}
+              initial={draft.name}
+              onChange={v => { nameRef.current = v; }}
+              onDone={v => setDraft(d => (d && d.name !== v ? { ...d, name: v } : d))}
+              label={isVi ? 'Tên vùng' : 'Zone name'}
               placeholder={isVi ? 'VD: Nhà, Công ty' : 'e.g. Home, Office'}
-              placeholderTextColor={c.text2}
-              style={[styles.nameInput, { backgroundColor: c.surface2, color: c.title }]}
             />
           </View>
 
@@ -397,7 +402,7 @@ export default function SmartGeofence() {
             </View>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -514,6 +519,35 @@ export default function SmartGeofence() {
         )}
       </ScrollView>
     </View>
+  );
+}
+
+/**
+ * The zone name. It keeps its own text, so typing re-renders only this field: re-rendering the map on every keystroke
+ * made typing lag and broke Vietnamese (Telex/VNI) composition. The parent reads the text through `onChange`.
+ */
+function ZoneNameField({ initial, onChange, onDone, label, placeholder }: {
+  initial: string;
+  onChange: (v: string) => void;
+  onDone: (v: string) => void;
+  label: string;
+  placeholder: string;
+}) {
+  const { c } = useTheme();
+  const [text, setText] = useState(initial);
+  return (
+    <TextInput
+      value={text}
+      onChangeText={v => { setText(v); onChange(v); }}
+      onEndEditing={() => onDone(text.trim())}
+      maxLength={40}
+      returnKeyType="done"
+      accessibilityLabel={label}
+      placeholder={placeholder}
+      placeholderTextColor={c.text2}
+      selectionColor={c.accent}
+      style={[styles.nameInput, { backgroundColor: c.surface2, color: c.title }]}
+    />
   );
 }
 
@@ -660,10 +694,15 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     flex: 1,
-    height: 38,
+    minHeight: 44,
     borderRadius: 10,
     paddingHorizontal: 12,
-    fontSize: 14.5,
+    // Android adds its own font padding and vertical inset, which clipped the text inside a fixed 38 pt box.
+    paddingVertical: Platform.OS === 'android' ? 8 : 10,
+    fontSize: 15,
+    lineHeight: 20,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   toggleBar: {
     flexDirection: 'row',

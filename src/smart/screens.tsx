@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { Button } from 'react-native-paper';
 
 import type { EviewSettings, QueueEntry } from '@/api/schemas';
@@ -15,8 +15,8 @@ import { fmtDateTime, signalQuality, utcLabel } from './format';
 import { FORMS, type Field, type FormSpec, type Values } from './forms';
 import { deviceTitle, useSmartDevice } from './hooks';
 import { useDiscardGuard } from './guards';
-import { ChoiceRow, FormBox, Group, IconBtn, LinkText, Message, NoteText, Page, SaveButton, SliderRow, Spinner, StepperRow, SwitchRow, T } from './kit';
-import { SHAPE, useM3 } from './m3';
+import { ChoiceRow, FormBox, Group, IconBtn, LinkText, Message, ModeListCard, NoteText, Page, PresetFieldRow, SaveButton, SliderRow, Spinner, StepperRow, SwitchRow, T } from './kit';
+import { useM3 } from './m3';
 import { notify, useReadDevice, useSmartSave } from './save';
 
 /** What a settings screen needs before it can show values: the device reported them, or it says why not. */
@@ -86,65 +86,7 @@ export function QueueCard({ id, entries }: { id: string; entries: QueueEntry[] }
   );
 }
 
-function PresetFieldRow({
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: number;
-  options: { label: string; value: number; range?: [number, number] }[];
-  onChange: (v: number) => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  const { c } = useM3();
-  return (
-    <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
-      <T variant="bodyLarge" color={disabled ? c.onSurfaceVariant : c.onSurface}>
-        {label}
-      </T>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {options.map(opt => {
-          const active = opt.range ? value >= opt.range[0] && value <= opt.range[1] : value === opt.value;
-          return (
-            <Pressable
-              key={opt.label}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active, disabled }}
-              disabled={disabled}
-              onPress={() => onChange(opt.value)}
-              className="active:opacity-75"
-              style={{
-                flex: 1,
-                minHeight: 46,
-                paddingHorizontal: 8,
-                paddingVertical: 10,
-                borderRadius: SHAPE.md,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: active ? c.primary : c.surfaceContainer,
-                opacity: disabled ? 0.5 : 1,
-              }}
-            >
-              <T
-                variant="labelLarge"
-                color={active ? c.onPrimary : c.onSurface}
-                style={{ textAlign: 'center', fontSize: 13 }}
-              >
-                {t(opt.label)}
-              </T>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-function renderField(f: Exclude<Field, { kind: 'note' }>, values: Values, set: (id: string, v: number | boolean) => void, t: (k: string) => string, off: boolean) {
+function renderField(f: Exclude<Field, { kind: 'note' | 'modes' }>, values: Values, set: (id: string, v: number | boolean) => void, t: (k: string) => string, off: boolean) {
   switch (f.kind) {
     case 'switch':
       return <SwitchRow key={`${f.kind}:${f.id}`} label={t(f.label)} value={!!values[f.id]} onChange={v => set(f.id, v)} disabled={off || f.disabled} />;
@@ -184,8 +126,9 @@ function FormBody({ id, formKey, spec, settings, online, ts, queue }: { id: stri
   useDiscardGuard(dirty && !sent);
   const set = (key: string, v: number | boolean) => { setSent(false); setEdits(e => ({ ...e, [key]: v })); };
   const fields = spec.fields(settings, values);
-  const rows = fields.filter((f): f is Exclude<Field, { kind: 'note' }> => f.kind !== 'note');
+  const rows = fields.filter((f): f is Exclude<Field, { kind: 'note' | 'modes' }> => f.kind !== 'note' && f.kind !== 'modes');
   const notes = fields.filter((f): f is Extract<Field, { kind: 'note' }> => f.kind === 'note');
+  const modeCards = fields.filter((f): f is Extract<Field, { kind: 'modes' }> => f.kind === 'modes');
   const onSave = () => {
     if (problem) return notify(t(problem));
     if (!dirty) return notify(t('sm_nothing'));
@@ -197,6 +140,16 @@ function FormBody({ id, formKey, spec, settings, online, ts, queue }: { id: stri
       <ReadLine ts={ts} />
       <Group>{rows.map(f => renderField(f, values, set, t, busy))}</Group>
       {notes.map(n => <NoteText key={n.id}><T variant="bodySmall" color={n.tone === 'error' ? c.error : c.onSurfaceVariant}>{t(n.label)}</T></NoteText>)}
+      {modeCards.map(m => (
+        <ModeListCard
+          key={`modes:${m.id}`}
+          title={t(m.label)}
+          value={Number(values[m.id])}
+          options={m.options.map(o => ({ value: o.value, label: t(o.label, { n: o.value }), note: t(o.note), disabled: o.disabled, disabledNote: o.disabledNote ? t(o.disabledNote) : undefined }))}
+          onChange={v => set(m.id, v)}
+          disabled={busy}
+        />
+      ))}
       {problem && problem !== 'sm_wm_unsupported' ? <NoteText><T variant="bodySmall" color={c.error}>{t(problem)}</T></NoteText> : null}
       {!online ? <NoteText>{t('sm_offline_queue')}</NoteText> : null}
       <SaveButton label={t('sm_save')} busy={busy} onPress={onSave} />

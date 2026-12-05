@@ -195,13 +195,20 @@ describe('forms turn edits into the server commands', () => {
     expect(cmds('switches', { sm_sw_led: false, sm_sw_agps: false })).toEqual([['set_switches', { led: false, agps: false }]]);
     expect(cmds('switches', {})).toEqual([]);
   });
-  it('working mode: the fields follow the mode, only real changes are sent, modes 4 and 5 are refused on purpose', () => {
-    const ids = (mode: number) => FORMS.workingMode!.fields(kim, { ...read('workingMode'), mode }).map(f => f.id);
-    expect(ids(1)).toEqual(['mode', 'note']);
-    expect(ids(2)).toEqual(['mode', 'moving', 'still', 'note']);
-    expect(ids(3)).toEqual(['mode', 'moving', 'note']);
-    expect(ids(6)).toEqual(['mode', 'moving', 'still', 'note']);
-    expect(ids(4)).toEqual(['mode', 'work', 'note', 'unsupported']);
+  it('working mode: modes 1 and 6 on top, the other four in their own card, only real changes sent, 4 and 5 refused by the server', () => {
+    const fields = (mode: number) => FORMS.workingMode!.fields(kim, { ...read('workingMode'), mode });
+    const ids = (mode: number) => fields(mode).map(f => `${f.kind}:${f.id}`);
+    expect(ids(1)).toEqual(['presets:mode', 'note:note', 'modes:mode']);
+    expect(ids(6)).toEqual(['presets:mode', 'stepper:moving', 'stepper:still', 'note:note', 'modes:mode']);
+    expect(ids(2)).toEqual(['presets:mode', 'stepper:moving', 'stepper:still', 'modes:mode']);
+    expect(ids(3)).toEqual(['presets:mode', 'stepper:moving', 'modes:mode']);
+    expect(ids(4)).toEqual(['presets:mode', 'modes:mode']);
+    const recommended = fields(1).find(f => f.kind === 'presets');
+    expect(recommended && recommended.kind === 'presets' ? recommended.options.map(o => o.value) : null).toEqual([1, 6]);
+    const others = fields(1).find(f => f.kind === 'modes');
+    expect(others && others.kind === 'modes' ? others.options.map(o => [o.value, o.note, !!o.disabled]) : null).toEqual([
+      [2, 'sm_wm_n2', false], [3, 'sm_wm_n3', false], [4, 'sm_wm_n4', true], [5, 'sm_wm_n5', true],
+    ]);
     expect(cmds('workingMode', {})).toEqual([]);
     expect(cmds('workingMode', { mode: 3 })).toEqual([['set_mode', { mode: 3 }]]);
     expect(cmds('workingMode', { mode: 2, moving: 120, still: 900 })).toEqual([['set_mode', { mode: 2 }], ['set_report', { moving_s: 120, still_s: 900 }]]);

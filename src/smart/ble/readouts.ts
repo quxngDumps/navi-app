@@ -120,7 +120,6 @@ export const READOUTS: readonly Readout[] = [
   { tile: 'phoneSwitches', key: 51, label: 'sm_tile_phoneSwitches', read: phoneSwitches },
   { tile: 'buttons', key: 32, label: 'sm_ro_sos_button', read: v => button(v, true) },
   { tile: 'buttons', key: 33, label: 'sm_ro_call1_button', read: v => button(v, false) },
-  { tile: 'buttons', key: 34, label: 'sm_ro_call2_button', read: v => button(v, false) },
   { tile: 'volume', key: 28, label: 'sm_ro_prompt_volume', read: promptVolume },
   { tile: 'continueLocate', key: 69, label: 'sm_tile_continueLocate', read: continuousLocate },
   { tile: 'heartRate', key: 70, label: 'sm_tile_heartRate', read: measureInterval },

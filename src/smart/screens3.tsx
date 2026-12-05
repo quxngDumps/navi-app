@@ -303,7 +303,8 @@ function ButtonsForm({
   const { t, i18n } = useTranslation();
   const isVi = i18n.language.startsWith('vi');
   const { c } = useM3();
-  const available: ButtonKey[] = (['sos', 'call1', 'call2'] as const).filter(k => Boolean(buttons[k]));
+  // Call button 2 is not offered: Navi devices only use SOS and call button 1.
+  const available: ButtonKey[] = (['sos', 'call1'] as const).filter(k => Boolean(buttons[k]));
   const selected: ButtonKey = editing ?? available[0] ?? 'sos';
   const cur = buttons[selected];
 

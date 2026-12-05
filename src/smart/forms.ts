@@ -17,7 +17,12 @@ export type Field =
   | (Common & { kind: 'stepper'; min: number; max: number; step?: number; unit?: string; format?: (v: number) => string })
   | (Common & { kind: 'slider'; min: number; max: number; step?: number; format: (v: number) => string; ends?: [string, string]; caption?: string })
   | (Common & { kind: 'presets'; options: PresetOption[] })
+  /** A titled card of choices, each with its own explanation, shown under the main card. */
+  | { kind: 'modes'; id: string; label: string; options: ModeOption[] }
   | { kind: 'note'; id: string; label: string; tone?: 'error' };
+
+/** i18n keys; `label` takes `{ n: value }`. A disabled option says why with `disabledNote`. */
+export type ModeOption = { value: number; label: string; note: string; disabled?: boolean; disabledNote?: string };
 
 export type FormSpec = {
   needs: (keyof EviewSettings)[];
@@ -50,7 +55,12 @@ const SWITCH_ROWS: { id: string; flag: keyof EviewSwitches | null }[] = [
   { id: 'sm_sw_ble_always', flag: 'ble_always' },
 ];
 
-const WORKING_MODE_NOTES: Record<number, string> = { 1: 'sm_wm_n1', 2: 'sm_wm_n2', 3: 'sm_wm_n3', 4: 'sm_wm_n4', 5: 'sm_wm_n5', 6: 'sm_wm_n6' };
+export const WORKING_MODE_NOTES: Record<number, string> = { 1: 'sm_wm_n1', 2: 'sm_wm_n2', 3: 'sm_wm_n3', 4: 'sm_wm_n4', 5: 'sm_wm_n5', 6: 'sm_wm_n6' };
+/** Modes 1 and 6 are recommended and sit on top; the other four are listed below with what each does. */
+export const RECOMMENDED_MODES = [1, 6] as const;
+export const OTHER_MODES = [2, 3, 4, 5] as const;
+/** The server refuses modes 4 and 5 (they switch the radio off on a timer); Bluetooth can still set them. */
+const SERVER_REFUSED_MODES = [4, 5];
 
 export const FORMS: Record<string, FormSpec> = {
   fall: {
@@ -168,7 +178,6 @@ export const FORMS: Record<string, FormSpec> = {
       { kind: 'stepper', id: 'talk_s', label: 'sm_sos_talk', min: 0, max: 3600, step: 30, unit: 'Sec' },
       { kind: 'stepper', id: 'cycles', label: 'sm_sos_cycles', min: 0, max: 10, step: 1 },
       { kind: 'stepper', id: 'interval_s', label: 'sm_sos_interval', min: 0, max: 600, step: 10, unit: 'Sec' },
-      { kind: 'note', id: 'sos_note', label: 'sm_sos_cycles_note' },
     ],
     read: s => ({
       ring_s: num(s.sos?.ring_s, 30),
@@ -342,35 +351,53 @@ export const FORMS: Record<string, FormSpec> = {
     needs: ['report'],
     names: ['set_mode', 'set_report'],
     fields: (_s, v) => {
-      const mode = Number(v.mode) === 6 ? 6 : 1;
+      const mode = Number(v.mode);
       const auto: Field = { kind: 'stepper', id: 'moving', label: 'sm_wm_auto', min: 60, max: 86400, step: 10, unit: 'Sec' };
       const lazy: Field = { kind: 'stepper', id: 'still', label: 'sm_wm_lazy', min: 300, max: 86400, step: 10, unit: 'Sec' };
+      const recommended = (RECOMMENDED_MODES as readonly number[]).includes(mode);
       return [
         {
           kind: 'presets',
           id: 'mode',
-          label: 'sm_wm_mode',
+          label: 'sm_wm_recommended',
           options: [
             { label: 'sm_wm_mode1_label', value: 1 },
             { label: 'sm_wm_mode6_label', value: 6 },
           ],
         },
-        ...(mode === 6 ? [auto, lazy] : []),
-        { kind: 'note', id: 'note', label: WORKING_MODE_NOTES[mode] ?? 'sm_wm_n1' },
+        ...(mode === 2 || mode === 6 ? [auto, lazy] : mode === 3 ? [auto] : []),
+        // A recommended mode is explained here; the other modes carry their explanation in their own card.
+        ...(recommended ? ([{ kind: 'note', id: 'note', label: WORKING_MODE_NOTES[mode] ?? 'sm_wm_n1' }] satisfies Field[]) : []),
+        {
+          kind: 'modes',
+          id: 'mode',
+          label: 'sm_wm_other',
+          options: OTHER_MODES.map(n => ({
+            value: n,
+            label: 'sm_wm_mode_n',
+            note: WORKING_MODE_NOTES[n]!,
+            ...(SERVER_REFUSED_MODES.includes(n) ? { disabled: true, disabledNote: 'sm_wm_server_no' } : {}),
+          })),
+        },
       ];
     },
-    read: s => ({ mode: s.report?.mode === 6 ? 6 : 1, moving: num(s.report?.moving_s, 180), still: num(s.report?.still_s, 600) }),
+    read: s => ({ mode: num(s.report?.mode, 1), moving: num(s.report?.moving_s, 180), still: num(s.report?.still_s, 600) }),
     commands: (v, i) => {
-      const mode = Number(v.mode) === 6 ? 6 : 1;
+      const mode = Number(v.mode);
       const out: Cmd[] = [];
-      if (mode !== i.mode) out.push(['set_mode', { mode }]);
+      if (mode !== i.mode) out.push(['set_mode', { mode: mode as 1 | 2 | 3 | 6 }]);
       const patch = {
-        ...(mode === 6 && v.moving !== i.moving ? { moving_s: Number(v.moving) } : {}),
-        ...(mode === 6 && v.still !== i.still ? { still_s: Number(v.still) } : {}),
+        ...((mode === 2 || mode === 3 || mode === 6) && v.moving !== i.moving ? { moving_s: Number(v.moving) } : {}),
+        ...((mode === 2 || mode === 6) && v.still !== i.still ? { still_s: Number(v.still) } : {}),
       };
       if (Object.keys(patch).length) out.push(['set_report', patch]);
       return out;
     },
-    validate: v => (Number(v.mode) === 6 && Number(v.still) < Number(v.moving) ? 'sm_wm_invalid' : null),
+    // The vendor's still interval cannot be shorter than the moving one.
+    validate: v => {
+      const mode = Number(v.mode);
+      if (SERVER_REFUSED_MODES.includes(mode)) return 'sm_wm_unsupported';
+      return (mode === 2 || mode === 6) && Number(v.still) < Number(v.moving) ? 'sm_wm_invalid' : null;
+    },
   },
 };
